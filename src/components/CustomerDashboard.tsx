@@ -47,6 +47,7 @@ import type {
   Subscription,
 } from '../types/nootaayo';
 import { DocumentPreviewModal } from './DocumentPreviewModal';
+import { formatTimeoutLabel, SessionTimeoutSettings } from './SessionTimeoutSettings';
 import { AccountStatusLabel, DocumentStatusLabel } from './StatusBadge';
 import { StorageTrendWidget } from './StorageTrendWidget';
 import { UploadPanel } from './UploadPanel';
@@ -66,6 +67,28 @@ type CustomerNav =
   | 'storage'
   | 'subscription'
   | 'settings';
+
+const VALID_CUSTOMER_NAVS: CustomerNav[] = [
+  'dashboard',
+  'documents',
+  'upload',
+  'not_started',
+  'in_progress',
+  'completed',
+  'folders',
+  'search',
+  'recent',
+  'favorites',
+  'trash',
+  'storage',
+  'subscription',
+  'settings',
+];
+
+function getInitialCustomerNav(): CustomerNav {
+  const hash = window.location.hash.replace(/^#/, '') as CustomerNav;
+  return VALID_CUSTOMER_NAVS.includes(hash) ? hash : 'dashboard';
+}
 
 interface DashboardPayload {
   counts: {
@@ -123,16 +146,25 @@ export function CustomerDashboard({
   session,
   onLogout,
   onRefreshSession,
+  remainingSeconds,
 }: {
   session: AuthSessionData;
   onLogout: () => void;
   onRefreshSession: () => Promise<void>;
+  remainingSeconds?: number | null;
 }) {
   const [lang, setLang] = useState<LanguageCode>(session.profile.language || 'en');
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
 
-  const [nav, setNav] = useState<CustomerNav>('dashboard');
+  const [nav, setNav] = useState<CustomerNav>(getInitialCustomerNav);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    const targetHash = `#${nav}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }, [nav]);
 
   const [dash, setDash] = useState<DashboardPayload | null>(null);
   const [docs, setDocs] = useState<DocumentItem[]>([]);
@@ -693,6 +725,26 @@ export function CustomerDashboard({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setNav('settings')}
+              title="Configure session timeout"
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded-lg cursor-pointer whitespace-nowrap ${
+                remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 30
+                  ? 'border-amber-300 bg-amber-50 text-amber-900'
+                  : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 text-[#C59B38]" />
+              <span className="font-mono tabular-nums">
+                {session.profile.sessionTimeoutSeconds === 0
+                  ? 'No timeout'
+                  : remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 60
+                    ? `${remainingSeconds}s`
+                    : formatTimeoutLabel(session.profile.sessionTimeoutSeconds)}
+              </span>
+            </button>
+
             <select
               value={lang}
               onChange={(e) => setLang(e.target.value as LanguageCode)}
@@ -1999,6 +2051,14 @@ export function CustomerDashboard({
                   Update Password
                 </button>
               </form>
+
+              <div className="lg:col-span-2">
+                <SessionTimeoutSettings
+                  currentTimeoutSeconds={session.profile.sessionTimeoutSeconds}
+                  onUpdated={onRefreshSession}
+                  onNotify={notify}
+                />
+              </div>
             </div>
           )}
         </main>

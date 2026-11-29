@@ -25,8 +25,10 @@ interface BootstrapStatus {
 
 export function AuthScreen({
   onAuthenticated,
+  sessionNotice,
 }: {
   onAuthenticated: () => Promise<void>;
+  sessionNotice?: string | null;
 }) {
   const [mode, setMode] = useState<'login' | 'claim' | 'invite' | 'reset'>('login');
   const [bootstrap, setBootstrap] = useState<BootstrapStatus | null>(null);
@@ -246,6 +248,12 @@ export function AuthScreen({
               {mode === 'reset' && 'Recover access using your registered office email address.'}
             </p>
           </div>
+
+          {sessionNotice && !error && !notice && (
+            <div className="mb-5 p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              {sessionNotice}
+            </div>
+          )}
 
           {error && (
             <div className="mb-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">

@@ -14,11 +14,11 @@ var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
 };
-var __copyProps = (to, from, except2, desc3) => {
+var __copyProps = (to, from, except2, desc2) => {
   if (from && typeof from === "object" || typeof from === "function") {
     for (let key of __getOwnPropNames(from))
       if (!__hasOwnProp.call(to, key) && key !== except2)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc3 = __getOwnPropDesc(from, key)) || desc3.enumerable });
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc2 = __getOwnPropDesc(from, key)) || desc2.enumerable });
   }
   return to;
 };
@@ -1206,10 +1206,10 @@ var require_http_errors = __commonJS({
       return ServerError;
     }
     function nameFunc(func, name) {
-      var desc3 = Object.getOwnPropertyDescriptor(func, "name");
-      if (desc3 && desc3.configurable) {
-        desc3.value = name;
-        Object.defineProperty(func, "name", desc3);
+      var desc2 = Object.getOwnPropertyDescriptor(func, "name");
+      if (desc2 && desc2.configurable) {
+        desc2.value = name;
+        Object.defineProperty(func, "name", desc2);
       }
     }
     function populateConstructorExports(exports3, codes, HttpError) {
@@ -16248,14 +16248,14 @@ var require_get = __commonJS({
         throw e;
       }
     }
-    var desc3 = !!hasProtoAccessor && gOPD && gOPD(
+    var desc2 = !!hasProtoAccessor && gOPD && gOPD(
       Object.prototype,
       /** @type {keyof typeof Object.prototype} */
       "__proto__"
     );
     var $Object = Object;
     var $getPrototypeOf = $Object.getPrototypeOf;
-    module2.exports = desc3 && typeof desc3.get === "function" ? callBind([desc3.get]) : typeof $getPrototypeOf === "function" ? (
+    module2.exports = desc2 && typeof desc2.get === "function" ? callBind([desc2.get]) : typeof $getPrototypeOf === "function" ? (
       /** @type {import('./get')} */
       function getDunder(value) {
         return $getPrototypeOf(value == null ? value : $Object(value));
@@ -16605,10 +16605,10 @@ var require_get_intrinsic = __commonJS({
             return void undefined2;
           }
           if ($gOPD && i + 1 >= parts.length) {
-            var desc3 = $gOPD(value, part);
-            isOwn = !!desc3;
-            if (isOwn && "get" in desc3 && !("originalValue" in desc3.get)) {
-              value = desc3.get;
+            var desc2 = $gOPD(value, part);
+            isOwn = !!desc2;
+            if (isOwn && "get" in desc2 && !("originalValue" in desc2.get)) {
+              value = desc2.get;
             } else {
               value = value[part];
             }
@@ -25546,12 +25546,12 @@ var require_result = __commonJS({
         }
         const row = /* @__PURE__ */ Object.create(null);
         for (let i = 0; i < fieldDescriptions.length; i++) {
-          const desc3 = fieldDescriptions[i];
-          row[desc3.name] = null;
+          const desc2 = fieldDescriptions[i];
+          row[desc2.name] = null;
           if (this._types) {
-            this._parsers[i] = this._types.getTypeParser(desc3.dataTypeID, desc3.format || "text");
+            this._parsers[i] = this._types.getTypeParser(desc2.dataTypeID, desc2.format || "text");
           } else {
-            this._parsers[i] = types4.getTypeParser(desc3.dataTypeID, desc3.format || "text");
+            this._parsers[i] = types4.getTypeParser(desc2.dataTypeID, desc2.format || "text");
           }
         }
         this._prebuiltEmptyResultObject = { ...row };
@@ -28950,9 +28950,9 @@ function __rest(s, e) {
     }
   return t;
 }
-function __decorate(decorators, target, key, desc3) {
-  var c = arguments.length, r = c < 3 ? target : desc3 === null ? desc3 = Object.getOwnPropertyDescriptor(target, key) : desc3, d;
-  if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc3);
+function __decorate(decorators, target, key, desc2) {
+  var c = arguments.length, r = c < 3 ? target : desc2 === null ? desc2 = Object.getOwnPropertyDescriptor(target, key) : desc2, d;
+  if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc2);
   else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
   return c > 3 && r && Object.defineProperty(target, key, r), r;
 }
@@ -29353,13 +29353,13 @@ var init_tslib_es6 = __esm({
     };
     __createBinding = Object.create ? (function(o, m, k, k2) {
       if (k2 === void 0) k2 = k;
-      var desc3 = Object.getOwnPropertyDescriptor(m, k);
-      if (!desc3 || ("get" in desc3 ? !m.__esModule : desc3.writable || desc3.configurable)) {
-        desc3 = { enumerable: true, get: function() {
+      var desc2 = Object.getOwnPropertyDescriptor(m, k);
+      if (!desc2 || ("get" in desc2 ? !m.__esModule : desc2.writable || desc2.configurable)) {
+        desc2 = { enumerable: true, get: function() {
           return m[k];
         } };
       }
-      Object.defineProperty(o, k2, desc3);
+      Object.defineProperty(o, k2, desc2);
     }) : (function(o, m, k, k2) {
       if (k2 === void 0) k2 = k;
       o[k2] = m[k];
@@ -29866,9 +29866,9 @@ function __rest2(s, e) {
     }
   return t;
 }
-function __decorate2(decorators, target, key, desc3) {
-  var c = arguments.length, r = c < 3 ? target : desc3 === null ? desc3 = Object.getOwnPropertyDescriptor(target, key) : desc3, d;
-  if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc3);
+function __decorate2(decorators, target, key, desc2) {
+  var c = arguments.length, r = c < 3 ? target : desc2 === null ? desc2 = Object.getOwnPropertyDescriptor(target, key) : desc2, d;
+  if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc2);
   else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
   return c > 3 && r && Object.defineProperty(target, key, r), r;
 }
@@ -30269,13 +30269,13 @@ var init_tslib_es62 = __esm({
     };
     __createBinding2 = Object.create ? (function(o, m, k, k2) {
       if (k2 === void 0) k2 = k;
-      var desc3 = Object.getOwnPropertyDescriptor(m, k);
-      if (!desc3 || ("get" in desc3 ? !m.__esModule : desc3.writable || desc3.configurable)) {
-        desc3 = { enumerable: true, get: function() {
+      var desc2 = Object.getOwnPropertyDescriptor(m, k);
+      if (!desc2 || ("get" in desc2 ? !m.__esModule : desc2.writable || desc2.configurable)) {
+        desc2 = { enumerable: true, get: function() {
           return m[k];
         } };
       }
-      Object.defineProperty(o, k2, desc3);
+      Object.defineProperty(o, k2, desc2);
     }) : (function(o, m, k, k2) {
       if (k2 === void 0) k2 = k;
       o[k2] = m[k];
@@ -30851,11 +30851,11 @@ var require_phoenix_cjs = __commonJS({
       for (var name in all)
         __defProp2(target, name, { get: all[name], enumerable: true });
     };
-    var __copyProps2 = (to, from, except2, desc3) => {
+    var __copyProps2 = (to, from, except2, desc2) => {
       if (from && typeof from === "object" || typeof from === "function") {
         for (let key of __getOwnPropNames2(from))
           if (!__hasOwnProp2.call(to, key) && key !== except2)
-            __defProp2(to, key, { get: () => from[key], enumerable: !(desc3 = __getOwnPropDesc2(from, key)) || desc3.enumerable });
+            __defProp2(to, key, { get: () => from[key], enumerable: !(desc2 = __getOwnPropDesc2(from, key)) || desc2.enumerable });
       }
       return to;
     };
@@ -34774,9 +34774,9 @@ function __rest3(s, e) {
     }
   return t;
 }
-function __decorate3(decorators, target, key, desc3) {
-  var c = arguments.length, r = c < 3 ? target : desc3 === null ? desc3 = Object.getOwnPropertyDescriptor(target, key) : desc3, d;
-  if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc3);
+function __decorate3(decorators, target, key, desc2) {
+  var c = arguments.length, r = c < 3 ? target : desc2 === null ? desc2 = Object.getOwnPropertyDescriptor(target, key) : desc2, d;
+  if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc2);
   else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
   return c > 3 && r && Object.defineProperty(target, key, r), r;
 }
@@ -35177,13 +35177,13 @@ var init_tslib_es63 = __esm({
     };
     __createBinding3 = Object.create ? (function(o, m, k, k2) {
       if (k2 === void 0) k2 = k;
-      var desc3 = Object.getOwnPropertyDescriptor(m, k);
-      if (!desc3 || ("get" in desc3 ? !m.__esModule : desc3.writable || desc3.configurable)) {
-        desc3 = { enumerable: true, get: function() {
+      var desc2 = Object.getOwnPropertyDescriptor(m, k);
+      if (!desc2 || ("get" in desc2 ? !m.__esModule : desc2.writable || desc2.configurable)) {
+        desc2 = { enumerable: true, get: function() {
           return m[k];
         } };
       }
-      Object.defineProperty(o, k2, desc3);
+      Object.defineProperty(o, k2, desc2);
     }) : (function(o, m, k, k2) {
       if (k2 === void 0) k2 = k;
       o[k2] = m[k];
@@ -68485,6 +68485,8 @@ var profiles = pgTable(
     avatarUrl: text("avatar_url"),
     language: text("language").notNull().default("en"),
     // en | so | ar
+    sessionTimeoutSeconds: integer("session_timeout_seconds").notNull().default(1800),
+    // 0 = stay signed in (7d), otherwise 15..86400s
     inviteToken: text("invite_token"),
     inviteExpiresAt: timestamp("invite_expires_at"),
     resetToken: text("reset_token"),
@@ -68822,6 +68824,103 @@ function verifyPassword(password, storedHash) {
   const derived = import_crypto.default.scryptSync(password, salt, 64);
   if (keyBuf.length !== derived.length) return false;
   return import_crypto.default.timingSafeEqual(keyBuf, derived);
+}
+var SESSION_COOKIE_NAME = "nty_session";
+var MAX_STAY_SIGNED_IN_SECONDS = 7 * 24 * 60 * 60;
+var DEFAULT_SESSION_TIMEOUT_SECONDS = 1800;
+var MIN_ACTIVE_TIMEOUT_SECONDS = 15;
+var MAX_ACTIVE_TIMEOUT_SECONDS = 86400;
+function normalizeSessionTimeoutSeconds(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || !Number.isInteger(num)) return null;
+  if (num === 0) return 0;
+  if (num < MIN_ACTIVE_TIMEOUT_SECONDS || num > MAX_ACTIVE_TIMEOUT_SECONDS) return null;
+  return num;
+}
+function getSessionTtlSeconds(sessionTimeoutSeconds) {
+  if (sessionTimeoutSeconds === 0) return MAX_STAY_SIGNED_IN_SECONDS;
+  if (typeof sessionTimeoutSeconds === "number" && Number.isFinite(sessionTimeoutSeconds) && sessionTimeoutSeconds >= MIN_ACTIVE_TIMEOUT_SECONDS) {
+    return Math.min(MAX_ACTIVE_TIMEOUT_SECONDS, Math.floor(sessionTimeoutSeconds));
+  }
+  return DEFAULT_SESSION_TIMEOUT_SECONDS;
+}
+function parseCookies(cookieHeader) {
+  const result = {};
+  if (!cookieHeader) return result;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    try {
+      result[key] = decodeURIComponent(rawVal);
+    } catch {
+      result[key] = rawVal;
+    }
+  }
+  return result;
+}
+function isSecureRequest(req) {
+  const proto = req.headers["x-forwarded-proto"];
+  const protoStr = Array.isArray(proto) ? proto[0] : proto;
+  return Boolean(req.secure || protoStr?.split(",")[0]?.trim() === "https");
+}
+function appendSetCookie(res, cookieStr) {
+  const existing = res.getHeader("Set-Cookie");
+  if (!existing) {
+    res.setHeader("Set-Cookie", [cookieStr]);
+  } else if (Array.isArray(existing)) {
+    res.setHeader("Set-Cookie", [...existing.map(String), cookieStr]);
+  } else {
+    res.setHeader("Set-Cookie", [String(existing), cookieStr]);
+  }
+}
+function setSessionCookie(res, req, token, maxAgeSeconds) {
+  const secure = isSecureRequest(req);
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    `Max-Age=${Math.max(1, Math.floor(maxAgeSeconds))}`,
+    secure ? "SameSite=None" : "SameSite=Lax"
+  ];
+  if (secure) {
+    parts.push("Secure", "Partitioned");
+  }
+  appendSetCookie(res, parts.join("; "));
+}
+function clearSessionCookie(res, req) {
+  const secure = isSecureRequest(req);
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    "Path=/",
+    "HttpOnly",
+    "Max-Age=0",
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+    secure ? "SameSite=None" : "SameSite=Lax"
+  ];
+  if (secure) {
+    parts.push("Secure", "Partitioned");
+  }
+  appendSetCookie(res, parts.join("; "));
+}
+function verifyCookieMutationCsrf(req) {
+  const method = req.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
+  const xrw = req.headers["x-requested-with"];
+  if ((Array.isArray(xrw) ? xrw[0] : xrw) === "XMLHttpRequest") return true;
+  const origin = req.headers.origin;
+  const originStr = Array.isArray(origin) ? origin[0] : origin;
+  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  const hostStr = (Array.isArray(host) ? host[0] : host)?.split(",")[0]?.trim();
+  if (originStr && hostStr) {
+    try {
+      return new URL(originStr).host === hostStr;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 function createSessionToken(payload, ttlSeconds = 86400) {
   const fullPayload = {
@@ -77508,6 +77607,23 @@ function ensureDatabaseSeeded() {
   return seedPromise;
 }
 async function runSeed() {
+  const colCheck = await db.execute(sql`
+    SELECT column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'profiles'
+      AND column_name = 'session_timeout_seconds'
+    LIMIT 1
+  `);
+  if (colCheck.rows.length === 0) {
+    try {
+      await db.execute(
+        sql`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS session_timeout_seconds integer NOT NULL DEFAULT 1800`
+      );
+    } catch (err) {
+      console.warn("Skipping automatic profiles column migration:", err);
+    }
+  }
   const existingPlans = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).limit(1);
   if (existingPlans.length === 0) {
     await db.insert(subscriptionPlans).values([
@@ -77967,23 +78083,42 @@ async function loadTenantAndPolicy(tenantId) {
 }
 async function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+  let token = "";
+  let usedCookieAuth = false;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    token = authHeader.slice("Bearer ".length).trim();
+  } else {
+    const cookies = parseCookies(req.headers.cookie);
+    if (cookies[SESSION_COOKIE_NAME]) {
+      token = cookies[SESSION_COOKIE_NAME];
+      usedCookieAuth = true;
+    }
+  }
+  if (!token) {
     return res.status(401).json({ error: "Authentication required." });
   }
-  const token = authHeader.slice("Bearer ".length).trim();
-  if (!token) {
-    return res.status(401).json({ error: "Missing bearer token." });
+  if (usedCookieAuth && !verifyCookieMutationCsrf(req)) {
+    return res.status(403).json({ error: "Cross-site request rejected." });
   }
   try {
     if (!token.startsWith("nty.")) {
-      return res.status(401).json({ error: "Invalid or expired session token. Please sign in again." });
+      if (usedCookieAuth) clearSessionCookie(res, req);
+      return res.status(401).json({
+        error: "Invalid or expired session token. Please sign in again.",
+        code: "SESSION_EXPIRED"
+      });
     }
     const payload = verifySessionToken(token);
     if (!payload) {
-      return res.status(401).json({ error: "Session expired or invalid. Please sign in again." });
+      if (usedCookieAuth) clearSessionCookie(res, req);
+      return res.status(401).json({
+        error: "Session expired or timed out. Please sign in again.",
+        code: "SESSION_EXPIRED"
+      });
     }
     const [profile] = await db.select().from(profiles).where(eq(profiles.id, payload.profileId)).limit(1);
     if (!profile) {
+      if (usedCookieAuth) clearSessionCookie(res, req);
       return res.status(401).json({ error: "Account profile not found." });
     }
     const policy = await loadTenantAndPolicy(profile.tenantId);
@@ -78954,8 +79089,26 @@ function sanitizeProfile(p) {
     role: p.role,
     avatarUrl: p.avatarUrl,
     language: p.language,
+    sessionTimeoutSeconds: p.sessionTimeoutSeconds ?? 1800,
     lastLoginAt: p.lastLoginAt,
     createdAt: p.createdAt
+  };
+}
+function issueSessionForProfile(req, res, profile) {
+  const ttlSeconds = getSessionTtlSeconds(profile.sessionTimeoutSeconds);
+  const token = createSessionToken(
+    {
+      profileId: profile.id,
+      role: profile.role,
+      tenantId: profile.tenantId
+    },
+    ttlSeconds
+  );
+  setSessionCookie(res, req, token, ttlSeconds);
+  return {
+    token,
+    ttlSeconds,
+    expiresAt: Date.now() + ttlSeconds * 1e3
   };
 }
 router2.get("/bootstrap-status", async (_req, res) => {
@@ -79020,11 +79173,7 @@ router2.post("/claim-admin", async (req, res) => {
       }).returning();
       updatedAdmin = created;
     }
-    const token = createSessionToken({
-      profileId: updatedAdmin.id,
-      role: updatedAdmin.role,
-      tenantId: null
-    });
+    const { token, expiresAt } = issueSessionForProfile(req, res, updatedAdmin);
     await db.insert(auditLogs).values({
       actorProfileId: updatedAdmin.id,
       actorName: updatedAdmin.fullName,
@@ -79036,6 +79185,7 @@ router2.post("/claim-admin", async (req, res) => {
     });
     res.json({
       token,
+      expiresAt,
       profile: sanitizeProfile(updatedAdmin),
       tenant: null
     });
@@ -79061,11 +79211,7 @@ router2.post("/login", async (req, res) => {
       const [t] = await db.select().from(tenants).where(eq(tenants.id, profile.tenantId)).limit(1);
       tenant = t ?? null;
     }
-    const token = createSessionToken({
-      profileId: profile.id,
-      role: profile.role,
-      tenantId: profile.tenantId
-    });
+    const { token, expiresAt } = issueSessionForProfile(req, res, profile);
     await db.insert(auditLogs).values({
       tenantId: profile.tenantId,
       actorProfileId: profile.id,
@@ -79078,6 +79224,7 @@ router2.post("/login", async (req, res) => {
     });
     res.json({
       token,
+      expiresAt,
       profile: sanitizeProfile(profile),
       tenant
     });
@@ -79127,11 +79274,7 @@ router2.post("/accept-invite", async (req, res) => {
       lastLoginAt: /* @__PURE__ */ new Date(),
       updatedAt: /* @__PURE__ */ new Date()
     }).where(eq(profiles.id, profile.id)).returning();
-    const sessionToken = createSessionToken({
-      profileId: updated.id,
-      role: updated.role,
-      tenantId: updated.tenantId
-    });
+    const { token: sessionToken, expiresAt } = issueSessionForProfile(req, res, updated);
     await db.insert(auditLogs).values({
       tenantId: updated.tenantId,
       actorProfileId: updated.id,
@@ -79144,6 +79287,7 @@ router2.post("/accept-invite", async (req, res) => {
     });
     res.json({
       token: sessionToken,
+      expiresAt,
       profile: sanitizeProfile(updated)
     });
   } catch (err) {
@@ -79212,6 +79356,7 @@ router2.post("/reset-password", async (req, res) => {
 router2.get("/me", requireAuth, async (req, res) => {
   try {
     const { profile, tenant, subscription, isWriteBlocked, blockReason } = req.auth;
+    const { expiresAt } = issueSessionForProfile(req, res, profile);
     let usage = null;
     let unreadNotifications = 0;
     if (tenant) {
@@ -79227,12 +79372,77 @@ router2.get("/me", requireAuth, async (req, res) => {
       storageUsage: usage,
       isWriteBlocked,
       blockReason,
-      unreadNotifications
+      unreadNotifications,
+      expiresAt
     });
   } catch (err) {
     console.error("Get /me error:", err);
     res.status(500).json({ error: "Failed to load account context." });
   }
+});
+router2.post("/heartbeat", requireAuth, async (req, res) => {
+  try {
+    const { profile } = req.auth;
+    const { token, expiresAt } = issueSessionForProfile(req, res, profile);
+    res.json({
+      ok: true,
+      token,
+      expiresAt,
+      sessionTimeoutSeconds: profile.sessionTimeoutSeconds ?? 1800
+    });
+  } catch (err) {
+    console.error("Heartbeat error:", err);
+    res.status(500).json({ error: "Failed to refresh session." });
+  }
+});
+router2.patch("/timeout", requireAuth, async (req, res) => {
+  try {
+    const { profile } = req.auth;
+    const body = req.body;
+    let candidate = body.sessionTimeoutSeconds;
+    if (candidate === void 0 && (body.minutes !== void 0 || body.seconds !== void 0)) {
+      const mins = Number(body.minutes ?? 0);
+      const secs = Number(body.seconds ?? 0);
+      if (!Number.isFinite(mins) || !Number.isFinite(secs) || !Number.isInteger(mins) || !Number.isInteger(secs) || mins < 0 || secs < 0) {
+        return res.status(400).json({ error: "Minutes and seconds must be non-negative whole numbers." });
+      }
+      candidate = mins * 60 + secs;
+    }
+    const normalized = normalizeSessionTimeoutSeconds(candidate);
+    if (normalized === null) {
+      return res.status(400).json({
+        error: `Session timeout must be 0 (stay signed in) or between ${MIN_ACTIVE_TIMEOUT_SECONDS} seconds and ${MAX_ACTIVE_TIMEOUT_SECONDS / 60} minutes.`
+      });
+    }
+    const [updated] = await db.update(profiles).set({
+      sessionTimeoutSeconds: normalized,
+      updatedAt: /* @__PURE__ */ new Date()
+    }).where(eq(profiles.id, profile.id)).returning();
+    const { token, expiresAt } = issueSessionForProfile(req, res, updated);
+    await db.insert(auditLogs).values({
+      tenantId: updated.tenantId,
+      actorProfileId: updated.id,
+      actorName: updated.fullName,
+      actorRole: updated.role,
+      action: "SESSION_TIMEOUT_UPDATED",
+      targetType: "profile",
+      targetId: String(updated.id),
+      metadata: { sessionTimeoutSeconds: normalized },
+      ipAddress: req.ip || ""
+    });
+    res.json({
+      profile: sanitizeProfile(updated),
+      token,
+      expiresAt
+    });
+  } catch (err) {
+    console.error("Update session timeout error:", err);
+    res.status(500).json({ error: "Failed to update session timeout." });
+  }
+});
+router2.post("/logout", (req, res) => {
+  clearSessionCookie(res, req);
+  res.json({ ok: true });
 });
 router2.patch("/profile", requireAuth, async (req, res) => {
   try {

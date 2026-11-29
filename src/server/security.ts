@@ -40,6 +40,133 @@ export interface SessionPayload {
   exp: number;
 }
 
+export const SESSION_COOKIE_NAME = 'nty_session';
+export const MAX_STAY_SIGNED_IN_SECONDS = 7 * 24 * 60 * 60; // 7 days when idle timeout disabled (0)
+export const DEFAULT_SESSION_TIMEOUT_SECONDS = 1800; // 30 minutes
+export const MIN_ACTIVE_TIMEOUT_SECONDS = 15;
+export const MAX_ACTIVE_TIMEOUT_SECONDS = 86400; // 24 hours
+
+export function normalizeSessionTimeoutSeconds(value: unknown): number | null {
+  const num = Number(value);
+  if (!Number.isFinite(num) || !Number.isInteger(num)) return null;
+  if (num === 0) return 0;
+  if (num < MIN_ACTIVE_TIMEOUT_SECONDS || num > MAX_ACTIVE_TIMEOUT_SECONDS) return null;
+  return num;
+}
+
+export function getSessionTtlSeconds(sessionTimeoutSeconds?: number | null): number {
+  if (sessionTimeoutSeconds === 0) return MAX_STAY_SIGNED_IN_SECONDS;
+  if (
+    typeof sessionTimeoutSeconds === 'number' &&
+    Number.isFinite(sessionTimeoutSeconds) &&
+    sessionTimeoutSeconds >= MIN_ACTIVE_TIMEOUT_SECONDS
+  ) {
+    return Math.min(MAX_ACTIVE_TIMEOUT_SECONDS, Math.floor(sessionTimeoutSeconds));
+  }
+  return DEFAULT_SESSION_TIMEOUT_SECONDS;
+}
+
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) return result;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    try {
+      result[key] = decodeURIComponent(rawVal);
+    } catch {
+      result[key] = rawVal;
+    }
+  }
+  return result;
+}
+
+export function isSecureRequest(req: {
+  secure?: boolean;
+  headers: Record<string, string | string[] | undefined>;
+}): boolean {
+  const proto = req.headers['x-forwarded-proto'];
+  const protoStr = Array.isArray(proto) ? proto[0] : proto;
+  return Boolean(req.secure || protoStr?.split(',')[0]?.trim() === 'https');
+}
+
+function appendSetCookie(
+  res: { getHeader(name: string): unknown; setHeader(name: string, val: string | string[]): void },
+  cookieStr: string,
+) {
+  const existing = res.getHeader('Set-Cookie');
+  if (!existing) {
+    res.setHeader('Set-Cookie', [cookieStr]);
+  } else if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing.map(String), cookieStr]);
+  } else {
+    res.setHeader('Set-Cookie', [String(existing), cookieStr]);
+  }
+}
+
+export function setSessionCookie(
+  res: { getHeader(name: string): unknown; setHeader(name: string, val: string | string[]): void },
+  req: { secure?: boolean; headers: Record<string, string | string[] | undefined> },
+  token: string,
+  maxAgeSeconds: number,
+) {
+  const secure = isSecureRequest(req);
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${Math.max(1, Math.floor(maxAgeSeconds))}`,
+    secure ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (secure) {
+    parts.push('Secure', 'Partitioned');
+  }
+  appendSetCookie(res, parts.join('; '));
+}
+
+export function clearSessionCookie(
+  res: { getHeader(name: string): unknown; setHeader(name: string, val: string | string[]): void },
+  req: { secure?: boolean; headers: Record<string, string | string[] | undefined> },
+) {
+  const secure = isSecureRequest(req);
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+    secure ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (secure) {
+    parts.push('Secure', 'Partitioned');
+  }
+  appendSetCookie(res, parts.join('; '));
+}
+
+export function verifyCookieMutationCsrf(req: {
+  method: string;
+  headers: Record<string, string | string[] | undefined>;
+}): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  const xrw = req.headers['x-requested-with'];
+  if ((Array.isArray(xrw) ? xrw[0] : xrw) === 'XMLHttpRequest') return true;
+  const origin = req.headers.origin;
+  const originStr = Array.isArray(origin) ? origin[0] : origin;
+  const host = req.headers['x-forwarded-host'] || req.headers.host;
+  const hostStr = (Array.isArray(host) ? host[0] : host)?.split(',')[0]?.trim();
+  if (originStr && hostStr) {
+    try {
+      return new URL(originStr).host === hostStr;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export function createSessionToken(payload: Omit<SessionPayload, 'exp'>, ttlSeconds = 86400): string {
   const fullPayload: SessionPayload = {
     ...payload,

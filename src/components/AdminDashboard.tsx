@@ -5,6 +5,7 @@ import {
   Bell,
   Building2,
   CheckCircle2,
+  Clock,
   Copy,
   CreditCard,
   Download,
@@ -29,9 +30,23 @@ import { formatBytes, formatCurrency, formatDate, formatDateTime } from '../lib/
 import type { AuthSessionData, PaymentRecord, Subscription, Tenant } from '../types/nootaayo';
 import { AnalyticsCharts, type MonthlyMetricPoint } from './AnalyticsCharts';
 import { AccountStatusLabel, DocumentStatusLabel } from './StatusBadge';
+import { formatTimeoutLabel, SessionTimeoutSettings } from './SessionTimeoutSettings';
 import { StorageTrendWidget } from './StorageTrendWidget';
 
 type AdminTab = 'overview' | 'customers' | 'subscriptions' | 'payments' | 'audit' | 'settings';
+const VALID_ADMIN_TABS: AdminTab[] = [
+  'overview',
+  'customers',
+  'subscriptions',
+  'payments',
+  'audit',
+  'settings',
+];
+
+function getInitialAdminTab(): AdminTab {
+  const hash = window.location.hash.replace(/^#/, '') as AdminTab;
+  return VALID_ADMIN_TABS.includes(hash) ? hash : 'overview';
+}
 
 interface AdminOverviewData {
   kpis: {
@@ -119,13 +134,22 @@ export function AdminDashboard({
   session,
   onLogout,
   onRefreshSession,
+  remainingSeconds,
 }: {
   session: AuthSessionData;
   onLogout: () => void;
   onRefreshSession: () => Promise<void>;
+  remainingSeconds?: number | null;
 }) {
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const [tab, setTab] = useState<AdminTab>(getInitialAdminTab);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const targetHash = `#${tab}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }, [tab]);
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [customers, setCustomers] = useState<EnrichedCustomer[]>([]);
@@ -602,6 +626,25 @@ export function AdminDashboard({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              title="Configure session timeout"
+              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border rounded-lg cursor-pointer whitespace-nowrap ${
+                remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 30
+                  ? 'border-amber-300 bg-amber-50 text-amber-900'
+                  : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 text-[#C59B38]" />
+              <span className="font-mono tabular-nums">
+                {session.profile.sessionTimeoutSeconds === 0
+                  ? 'No timeout'
+                  : remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 60
+                    ? `${remainingSeconds}s`
+                    : formatTimeoutLabel(session.profile.sessionTimeoutSeconds)}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => loadAll()}
@@ -1133,47 +1176,54 @@ export function AdminDashboard({
           )}
 
           {tab === 'settings' && (
-            <div className="max-w-xl bg-white border border-slate-200 rounded-xl p-6 space-y-6">
-              <div>
-                <h3 className="text-base font-bold text-[#0B192C]">Super Admin Security</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Update your direct console password. Google Sign-In remains linked to{' '}
-                  {session.profile.email}.
-                </p>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+                <div>
+                  <h3 className="text-base font-bold text-[#0B192C]">Super Admin Security</h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Update your direct console password for {session.profile.email}.
+                  </p>
+                </div>
+                <form onSubmit={handleAdminPasswordChange} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Current Password (if already set)
+                    </label>
+                    <input
+                      type="password"
+                      value={pwdForm.currentPassword}
+                      onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      New Password (min. 8 characters)
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      value={pwdForm.newPassword}
+                      onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Update Super Admin Password</span>
+                  </button>
+                </form>
               </div>
-              <form onSubmit={handleAdminPasswordChange} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Current Password (if already set)
-                  </label>
-                  <input
-                    type="password"
-                    value={pwdForm.currentPassword}
-                    onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    New Password (min. 8 characters)
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={pwdForm.newPassword}
-                    onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg cursor-pointer"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>Update Super Admin Password</span>
-                </button>
-              </form>
+
+              <SessionTimeoutSettings
+                currentTimeoutSeconds={session.profile.sessionTimeoutSeconds}
+                onUpdated={onRefreshSession}
+                onNotify={notify}
+              />
             </div>
           )}
         </main>

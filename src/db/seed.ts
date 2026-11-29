@@ -175,6 +175,25 @@ export function ensureDatabaseSeeded(): Promise<void> {
 }
 
 async function runSeed() {
+  // 0. Ensure schema additions exist on existing databases (only alter if column is missing)
+  const colCheck = await db.execute(sql`
+    SELECT column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'profiles'
+      AND column_name = 'session_timeout_seconds'
+    LIMIT 1
+  `);
+  if (colCheck.rows.length === 0) {
+    try {
+      await db.execute(
+        sql`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS session_timeout_seconds integer NOT NULL DEFAULT 1800`,
+      );
+    } catch (err) {
+      console.warn('Skipping automatic profiles column migration:', err);
+    }
+  }
+
   // 1. Seed default subscription plans
   const existingPlans = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).limit(1);
   if (existingPlans.length === 0) {

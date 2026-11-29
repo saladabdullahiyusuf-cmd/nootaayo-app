@@ -1,12 +1,18 @@
-import { Router } from 'express';
-import { and, desc, eq, or } from 'drizzle-orm';
+import { Router, type Request, type Response } from 'express';
+import { and, eq, or } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { auditLogs, notifications, profiles, storageUsage, subscriptions, tenants } from '../../db/schema.ts';
+import { auditLogs, notifications, profiles, storageUsage, tenants } from '../../db/schema.ts';
 import { AuthedRequest, PLATFORM_OWNER_EMAIL, requireAuth } from '../auth-middleware.ts';
 import {
+  clearSessionCookie,
   createSessionToken,
   generateRandomToken,
+  getSessionTtlSeconds,
   hashPassword,
+  MAX_ACTIVE_TIMEOUT_SECONDS,
+  MIN_ACTIVE_TIMEOUT_SECONDS,
+  normalizeSessionTimeoutSeconds,
+  setSessionCookie,
   verifyPassword,
 } from '../security.ts';
 
@@ -24,8 +30,31 @@ function sanitizeProfile(p: typeof profiles.$inferSelect) {
     role: p.role,
     avatarUrl: p.avatarUrl,
     language: p.language,
+    sessionTimeoutSeconds: p.sessionTimeoutSeconds ?? 1800,
     lastLoginAt: p.lastLoginAt,
     createdAt: p.createdAt,
+  };
+}
+
+function issueSessionForProfile(
+  req: Request,
+  res: Response,
+  profile: typeof profiles.$inferSelect,
+) {
+  const ttlSeconds = getSessionTtlSeconds(profile.sessionTimeoutSeconds);
+  const token = createSessionToken(
+    {
+      profileId: profile.id,
+      role: profile.role,
+      tenantId: profile.tenantId,
+    },
+    ttlSeconds,
+  );
+  setSessionCookie(res, req, token, ttlSeconds);
+  return {
+    token,
+    ttlSeconds,
+    expiresAt: Date.now() + ttlSeconds * 1000,
   };
 }
 
@@ -119,11 +148,7 @@ router.post('/claim-admin', async (req, res) => {
       updatedAdmin = created;
     }
 
-    const token = createSessionToken({
-      profileId: updatedAdmin.id,
-      role: updatedAdmin.role,
-      tenantId: null,
-    });
+    const { token, expiresAt } = issueSessionForProfile(req, res, updatedAdmin);
 
     await db.insert(auditLogs).values({
       actorProfileId: updatedAdmin.id,
@@ -137,6 +162,7 @@ router.post('/claim-admin', async (req, res) => {
 
     res.json({
       token,
+      expiresAt,
       profile: sanitizeProfile(updatedAdmin),
       tenant: null,
     });
@@ -176,11 +202,7 @@ router.post('/login', async (req, res) => {
       tenant = t ?? null;
     }
 
-    const token = createSessionToken({
-      profileId: profile.id,
-      role: profile.role,
-      tenantId: profile.tenantId,
-    });
+    const { token, expiresAt } = issueSessionForProfile(req, res, profile);
 
     await db.insert(auditLogs).values({
       tenantId: profile.tenantId,
@@ -195,6 +217,7 @@ router.post('/login', async (req, res) => {
 
     res.json({
       token,
+      expiresAt,
       profile: sanitizeProfile(profile),
       tenant,
     });
@@ -272,11 +295,7 @@ router.post('/accept-invite', async (req, res) => {
       .where(eq(profiles.id, profile.id))
       .returning();
 
-    const sessionToken = createSessionToken({
-      profileId: updated.id,
-      role: updated.role,
-      tenantId: updated.tenantId,
-    });
+    const { token: sessionToken, expiresAt } = issueSessionForProfile(req, res, updated);
 
     await db.insert(auditLogs).values({
       tenantId: updated.tenantId,
@@ -291,6 +310,7 @@ router.post('/accept-invite', async (req, res) => {
 
     res.json({
       token: sessionToken,
+      expiresAt,
       profile: sanitizeProfile(updated),
     });
   } catch (err) {
@@ -385,10 +405,11 @@ router.post('/reset-password', async (req, res) => {
   }
 });
 
-// Get current authenticated session details
+// Get current authenticated session details (also refreshes sliding session cookie)
 router.get('/me', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const { profile, tenant, subscription, isWriteBlocked, blockReason } = req.auth!;
+    const { expiresAt } = issueSessionForProfile(req, res, profile);
 
     let usage = null;
     let unreadNotifications = 0;
@@ -416,11 +437,103 @@ router.get('/me', requireAuth, async (req: AuthedRequest, res) => {
       isWriteBlocked,
       blockReason,
       unreadNotifications,
+      expiresAt,
     });
   } catch (err) {
     console.error('Get /me error:', err);
     res.status(500).json({ error: 'Failed to load account context.' });
   }
+});
+
+// Sliding activity heartbeat to keep session alive while user is active
+router.post('/heartbeat', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const { profile } = req.auth!;
+    const { token, expiresAt } = issueSessionForProfile(req, res, profile);
+    res.json({
+      ok: true,
+      token,
+      expiresAt,
+      sessionTimeoutSeconds: profile.sessionTimeoutSeconds ?? 1800,
+    });
+  } catch (err) {
+    console.error('Heartbeat error:', err);
+    res.status(500).json({ error: 'Failed to refresh session.' });
+  }
+});
+
+// Allow any authenticated user (Super Admin, Office Owner, or Staff) to set their own custom timeout (seconds & minutes)
+router.patch('/timeout', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const { profile } = req.auth!;
+    const body = req.body as {
+      sessionTimeoutSeconds?: unknown;
+      minutes?: unknown;
+      seconds?: unknown;
+    };
+
+    let candidate: unknown = body.sessionTimeoutSeconds;
+    if (candidate === undefined && (body.minutes !== undefined || body.seconds !== undefined)) {
+      const mins = Number(body.minutes ?? 0);
+      const secs = Number(body.seconds ?? 0);
+      if (
+        !Number.isFinite(mins) ||
+        !Number.isFinite(secs) ||
+        !Number.isInteger(mins) ||
+        !Number.isInteger(secs) ||
+        mins < 0 ||
+        secs < 0
+      ) {
+        return res.status(400).json({ error: 'Minutes and seconds must be non-negative whole numbers.' });
+      }
+      candidate = mins * 60 + secs;
+    }
+
+    const normalized = normalizeSessionTimeoutSeconds(candidate);
+    if (normalized === null) {
+      return res.status(400).json({
+        error: `Session timeout must be 0 (stay signed in) or between ${MIN_ACTIVE_TIMEOUT_SECONDS} seconds and ${MAX_ACTIVE_TIMEOUT_SECONDS / 60} minutes.`,
+      });
+    }
+
+    const [updated] = await db
+      .update(profiles)
+      .set({
+        sessionTimeoutSeconds: normalized,
+        updatedAt: new Date(),
+      })
+      .where(eq(profiles.id, profile.id))
+      .returning();
+
+    const { token, expiresAt } = issueSessionForProfile(req, res, updated);
+
+    await db.insert(auditLogs).values({
+      tenantId: updated.tenantId,
+      actorProfileId: updated.id,
+      actorName: updated.fullName,
+      actorRole: updated.role,
+      action: 'SESSION_TIMEOUT_UPDATED',
+      targetType: 'profile',
+      targetId: String(updated.id),
+      metadata: { sessionTimeoutSeconds: normalized },
+      ipAddress: req.ip || '',
+    });
+
+    res.json({
+      profile: sanitizeProfile(updated),
+      token,
+      expiresAt,
+    });
+  } catch (err) {
+    console.error('Update session timeout error:', err);
+    res.status(500).json({ error: 'Failed to update session timeout.' });
+  }
+});
+
+// Clear HttpOnly session cookie on explicit sign-out or idle timeout
+router.post('/logout', (req, res) => {
+  clearSessionCookie(res, req);
+  res.json({ ok: true });
 });
 
 // Update profile settings & language (en | so | ar)

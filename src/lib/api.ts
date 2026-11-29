@@ -1,5 +1,6 @@
-// Memory-only Bearer token store (never persisted in localStorage or sessionStorage)
+// Memory-only Bearer token store (persisted across page reloads via HttpOnly session cookie)
 let inMemoryToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setAuthToken(token: string | null) {
   inMemoryToken = token;
@@ -7,6 +8,10 @@ export function setAuthToken(token: string | null) {
 
 export function getAuthToken(): string | null {
   return inMemoryToken;
+}
+
+export function registerUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
 }
 
 async function resolveActiveBearerToken(): Promise<string | null> {
@@ -32,12 +37,16 @@ export async function apiFetch<T = unknown>(
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
+  if (!headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'XMLHttpRequest');
+  }
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
   const res = await fetch(url, {
     ...options,
+    credentials: 'include',
     headers,
   });
 
@@ -51,12 +60,25 @@ export async function apiFetch<T = unknown>(
     } catch {
       // keep default status error
     }
+    if (
+      res.status === 401 &&
+      url !== '/api/auth/me' &&
+      !url.startsWith('/api/auth/login') &&
+      !url.startsWith('/api/auth/claim-admin') &&
+      !url.startsWith('/api/auth/accept-invite')
+    ) {
+      inMemoryToken = null;
+      unauthorizedHandler?.();
+    }
     throw new ApiError(message, res.status, code);
   }
 
   const contentType = res.headers.get('Content-Type') || '';
   if (contentType.includes('application/json')) {
     return (await res.json()) as T;
+  }
+  if (contentType.includes('text/html')) {
+    throw new ApiError('Unexpected HTML response from server.', res.status);
   }
   return (await res.blob()) as unknown as T;
 }
@@ -94,6 +116,8 @@ function sendXhrFormData<T>(
     const xhr = new XMLHttpRequest();
     registerAbort(() => xhr.abort());
     xhr.open('POST', url);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
     if (token) {
       xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     }

@@ -2,7 +2,13 @@ import type { NextFunction, Request, Response } from 'express';
 import { desc, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { profiles, subscriptions, tenants } from '../db/schema.ts';
-import { verifySessionToken } from './security.ts';
+import {
+  clearSessionCookie,
+  parseCookies,
+  SESSION_COOKIE_NAME,
+  verifyCookieMutationCsrf,
+  verifySessionToken,
+} from './security.ts';
 
 export interface AuthContext {
   profile: typeof profiles.$inferSelect;
@@ -81,23 +87,43 @@ async function loadTenantAndPolicy(tenantId: number | null) {
 
 export async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  let token = '';
+  let usedCookieAuth = false;
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice('Bearer '.length).trim();
+  } else {
+    const cookies = parseCookies(req.headers.cookie);
+    if (cookies[SESSION_COOKIE_NAME]) {
+      token = cookies[SESSION_COOKIE_NAME];
+      usedCookieAuth = true;
+    }
+  }
+
+  if (!token) {
     return res.status(401).json({ error: 'Authentication required.' });
   }
 
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    return res.status(401).json({ error: 'Missing bearer token.' });
+  if (usedCookieAuth && !verifyCookieMutationCsrf(req)) {
+    return res.status(403).json({ error: 'Cross-site request rejected.' });
   }
 
   try {
     if (!token.startsWith('nty.')) {
-      return res.status(401).json({ error: 'Invalid or expired session token. Please sign in again.' });
+      if (usedCookieAuth) clearSessionCookie(res, req);
+      return res.status(401).json({
+        error: 'Invalid or expired session token. Please sign in again.',
+        code: 'SESSION_EXPIRED',
+      });
     }
 
     const payload = verifySessionToken(token);
     if (!payload) {
-      return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+      if (usedCookieAuth) clearSessionCookie(res, req);
+      return res.status(401).json({
+        error: 'Session expired or timed out. Please sign in again.',
+        code: 'SESSION_EXPIRED',
+      });
     }
 
     const [profile] = await db
@@ -107,6 +133,7 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
       .limit(1);
 
     if (!profile) {
+      if (usedCookieAuth) clearSessionCookie(res, req);
       return res.status(401).json({ error: 'Account profile not found.' });
     }
 

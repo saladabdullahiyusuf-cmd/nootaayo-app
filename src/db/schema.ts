@@ -50,6 +50,7 @@ export const profiles = pgTable(
     role: text('role').notNull().default('office_owner'), // super_admin | office_owner | office_staff
     avatarUrl: text('avatar_url'),
     language: text('language').notNull().default('en'), // en | so | ar
+    sessionTimeoutSeconds: integer('session_timeout_seconds').notNull().default(1800), // 0 = stay signed in (7d), otherwise 15..86400s
     inviteToken: text('invite_token'),
     inviteExpiresAt: timestamp('invite_expires_at'),
     resetToken: text('reset_token'),

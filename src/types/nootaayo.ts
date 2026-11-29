@@ -14,6 +14,7 @@ export interface Profile {
   role: UserRole;
   avatarUrl: string | null;
   language: LanguageCode;
+  sessionTimeoutSeconds: number;
   lastLoginAt: string | null;
   createdAt: string;
 }
@@ -144,6 +145,7 @@ export interface AuthSessionData {
   isWriteBlocked: boolean;
   blockReason: string | null;
   unreadNotifications: number;
+  expiresAt?: number;
 }
 
 export type StorageTrendRange = '30d' | '90d' | '6m' | 'all';
