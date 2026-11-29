@@ -1,5 +1,7 @@
 import dotenv from 'dotenv';
-dotenv.config({ override: true });
+if (!process.env.VERCEL) {
+  dotenv.config({ override: true });
+}
 import fs from 'fs';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { resolveTenantFilePath } from './security.ts';

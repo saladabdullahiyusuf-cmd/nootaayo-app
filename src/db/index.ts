@@ -1,5 +1,7 @@
 import dotenv from 'dotenv';
-dotenv.config({ override: true });
+if (!process.env.VERCEL) {
+  dotenv.config({ override: true });
+}
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.ts';

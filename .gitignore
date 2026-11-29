@@ -7,5 +7,4 @@ coverage/
 .env*
 !.env.example
 private_storage/
-api/_server.mjs
 

@@ -2,11 +2,13 @@ import crypto from 'crypto';
 import fs from 'fs';
 import { createRequire } from 'module';
 import path from 'path';
+import 'archiver';
 import type { Archiver, ArchiverError } from 'archiver';
 import { Router, type NextFunction, type Response } from 'express';
-const require = createRequire(import.meta.url);
-const archiver = require('archiver') as (format: string, options?: object) => Archiver;
 import multer from 'multer';
+
+const requireArchiver = createRequire(import.meta.url);
+const archiver = requireArchiver('archiver') as (format: string, options?: object) => Archiver;
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {

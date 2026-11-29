@@ -1,5 +1,7 @@
 import dotenv from 'dotenv';
-dotenv.config({ override: true });
+if (!process.env.VERCEL) {
+  dotenv.config({ override: true });
+}
 import dns from 'dns';
 import express from 'express';
 import fs from 'fs';
@@ -83,7 +85,8 @@ if (isProduction && !process.env.VERCEL) {
     }
   });
 } else if (!process.env.VERCEL) {
-  import('vite')
+  const vitePkg = 'vite';
+  import(/* @vite-ignore */ vitePkg)
     .then(({ createServer: createViteServer }) =>
       createViteServer({
         server: { middlewareMode: true },

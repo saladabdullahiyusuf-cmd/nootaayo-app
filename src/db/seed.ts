@@ -264,6 +264,9 @@ async function runSeed() {
   }
 
   // 3. Seed realistic demo Nootaayo offices in development if tenants table is empty
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+    return;
+  }
   const existingTenants = await db.select({ id: tenants.id }).from(tenants).limit(1);
   if (existingTenants.length > 0) {
     return;
