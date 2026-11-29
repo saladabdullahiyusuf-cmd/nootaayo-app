@@ -78326,6 +78326,25 @@ router.get("/overview", async (_req, res) => {
       totalUsedBytes += Number(u.usedBytes || 0);
       totalDocuments += Number(u.documentCount || 0);
     }
+    const usageMap = new Map(allUsage.map((u) => [u.tenantId, u]));
+    const tenantStorage = allTenants.map((t) => {
+      const u = usageMap.get(t.id);
+      const usedBytes = Number(u?.usedBytes || 0);
+      const storageLimitBytes = Number(t.storageLimitBytes || 0);
+      const remainingBytes = Math.max(0, storageLimitBytes - usedBytes);
+      const documentCount = Number(u?.documentCount || 0);
+      return {
+        tenantId: t.id,
+        officeName: t.officeName,
+        ownerName: t.ownerName,
+        username: t.username,
+        accountStatus: t.accountStatus,
+        usedBytes,
+        storageLimitBytes,
+        remainingBytes,
+        documentCount
+      };
+    }).sort((a, b) => b.usedBytes - a.usedBytes || b.storageLimitBytes - a.storageLimitBytes);
     let monthlyRevenueCents = 0;
     let yearlyRevenueCents = 0;
     for (const p of allPayments) {
@@ -78407,6 +78426,7 @@ router.get("/overview", async (_req, res) => {
       analytics: {
         series: monthLabels
       },
+      tenantStorage,
       recentActivity,
       recentUploads,
       recentPayments

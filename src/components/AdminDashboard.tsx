@@ -38,6 +38,7 @@ import { AnalyticsCharts, type MonthlyMetricPoint } from './AnalyticsCharts';
 import { AccountStatusLabel, DocumentStatusLabel } from './StatusBadge';
 import { formatTimeoutLabel, SessionTimeoutSettings } from './SessionTimeoutSettings';
 import { StorageTrendWidget } from './StorageTrendWidget';
+import { TenantStorageDonutCard, type TenantStorageItem } from './TenantStorageDonutCard';
 
 type AdminTab = 'overview' | 'customers' | 'subscriptions' | 'payments' | 'audit' | 'settings';
 const VALID_ADMIN_TABS: AdminTab[] = [
@@ -71,6 +72,7 @@ interface AdminOverviewData {
   analytics: {
     series: MonthlyMetricPoint[];
   };
+  tenantStorage?: TenantStorageItem[];
   recentActivity: Array<{
     id: number;
     actorName: string;
@@ -862,6 +864,28 @@ export function AdminDashboard({
               {/* Real-time User Growth & Monthly Revenue Tracking Charts */}
               <AnalyticsCharts series={overview.analytics.series} />
 
+              {/* Tenant Storage Consumption Donut Chart & Remaining Space Progress Bars */}
+              <TenantStorageDonutCard
+                tenants={
+                  overview.tenantStorage ??
+                  customers.map((c) => ({
+                    tenantId: c.id,
+                    officeName: c.officeName,
+                    ownerName: c.ownerName,
+                    username: c.username,
+                    accountStatus: c.accountStatus,
+                    usedBytes: c.usedBytes,
+                    storageLimitBytes: c.storageLimitBytes,
+                    remainingBytes: Math.max(0, c.storageLimitBytes - c.usedBytes),
+                    documentCount: c.documentCount,
+                  }))
+                }
+                totalUsedBytes={overview.kpis.totalUsedBytes}
+                totalCapacityBytes={overview.kpis.totalCapacityBytes}
+                onSelectCustomer={openCustomerProfile}
+                onCreateCustomer={() => setShowCreateModal(true)}
+              />
+
               {/* Recent Activity, Uploads, Payments */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-5">
@@ -1029,21 +1053,44 @@ export function AdminDashboard({
                               )}
                             </td>
                             <td className="py-3.5 px-4 text-right">
-                              <div className="text-xs font-mono tabular-nums text-[#0B192C] dark:text-slate-100">
-                                {formatBytes(c.usedBytes)} / {formatBytes(c.storageLimitBytes)}
-                              </div>
-                              <div className="w-28 ml-auto mt-1 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full ${
-                                    pct >= 90
-                                      ? 'bg-red-600'
-                                      : pct >= 80
-                                        ? 'bg-amber-500'
-                                        : 'bg-[#0B192C] dark:bg-[#C59B38]'
-                                  }`}
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
+                              {(() => {
+                                const remainingBytes = Math.max(0, c.storageLimitBytes - c.usedBytes);
+                                const remainingPct =
+                                  c.storageLimitBytes > 0
+                                    ? Math.max(0, Math.min(100, (remainingBytes / c.storageLimitBytes) * 100))
+                                    : 0;
+                                return (
+                                  <div className="min-w-[165px] ml-auto">
+                                    <div className="text-xs font-mono font-semibold tabular-nums text-[#0B192C] dark:text-slate-100">
+                                      {formatBytes(remainingBytes)} left{' '}
+                                      <span className="font-normal text-slate-500 dark:text-slate-400">
+                                        ({remainingPct.toFixed(0)}%)
+                                      </span>
+                                    </div>
+                                    <div
+                                      className="w-36 ml-auto mt-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"
+                                      role="progressbar"
+                                      aria-valuenow={Math.round(remainingPct)}
+                                      aria-valuemin={0}
+                                      aria-valuemax={100}
+                                    >
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          remainingPct <= 10
+                                            ? 'bg-red-600'
+                                            : remainingPct <= 25
+                                              ? 'bg-amber-500'
+                                              : 'bg-emerald-600 dark:bg-emerald-500'
+                                        }`}
+                                        style={{ width: `${remainingPct}%` }}
+                                      />
+                                    </div>
+                                    <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                                      {formatBytes(c.usedBytes)} / {formatBytes(c.storageLimitBytes)} used ({pct}%)
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td className="py-3.5 px-4 text-right">
                               <div className="inline-flex items-center gap-1.5">
