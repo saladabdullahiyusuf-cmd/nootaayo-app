@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "buildCommand": "vite build",
+  "buildCommand": "vite build && esbuild server.ts --bundle --platform=node --target=node20 --format=esm --packages=external --outfile=api/_server.mjs",
   "outputDirectory": "dist",
   "rewrites": [
     {
