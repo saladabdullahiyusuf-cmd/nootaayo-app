@@ -1,14 +1,9 @@
 import crypto from 'crypto';
 import fs from 'fs';
-import { createRequire } from 'module';
 import path from 'path';
-import 'archiver';
-import type { Archiver, ArchiverError } from 'archiver';
+import { ZipArchive, type ArchiverError } from 'archiver';
 import { Router, type NextFunction, type Response } from 'express';
 import multer from 'multer';
-
-const requireArchiver = createRequire(import.meta.url);
-const archiver = requireArchiver('archiver') as (format: string, options?: object) => Archiver;
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
@@ -1300,7 +1295,7 @@ router.post('/documents/download-zip', async (req: AuthedRequest, res) => {
       `attachment; filename="NOOTAAYO_${sanitizeFilename(tenant.username)}_archive.zip"`,
     );
 
-    const archive = archiver('zip', { zlib: { level: 6 } });
+    const archive = new ZipArchive({ zlib: { level: 6 } });
     archive.on('error', (err: ArchiverError) => {
       console.error('Zip archive error:', err);
       if (!res.headersSent) res.status(500).end();
