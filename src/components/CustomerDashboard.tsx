@@ -23,11 +23,13 @@ import {
   List,
   LogOut,
   Menu,
+  Moon,
   Plus,
   RotateCcw,
   Search,
   Settings,
   Star,
+  Sun,
   Trash2,
   UploadCloud,
   X,
@@ -35,6 +37,7 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import { apiFetch, getAuthToken } from '../lib/api';
 import { formatBytes, formatCurrency, formatDate, formatDateTime } from '../lib/format';
+import { ThemeToggleButton, useTheme } from '../lib/theme';
 import type {
   AuthSessionData,
   CategoryItem,
@@ -131,15 +134,15 @@ interface StorageBreakdown {
 function FileTypeIcon({ extension }: { extension: string }) {
   const ext = extension.toLowerCase();
   if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
-    return <ImageIcon className="w-4 h-4 text-amber-700 shrink-0" />;
+    return <ImageIcon className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />;
   }
   if (['xlsx', 'xls', 'csv'].includes(ext)) {
-    return <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />;
+    return <FileSpreadsheet className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />;
   }
   if (ext === 'pdf') {
-    return <FileText className="w-4 h-4 text-red-700 shrink-0" />;
+    return <FileText className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" />;
   }
-  return <File className="w-4 h-4 text-[#0B192C] shrink-0" />;
+  return <File className="w-4 h-4 text-[#0B192C] dark:text-slate-200 shrink-0" />;
 }
 
 export function CustomerDashboard({
@@ -153,6 +156,7 @@ export function CustomerDashboard({
   onRefreshSession: () => Promise<void>;
   remainingSeconds?: number | null;
 }) {
+  const { theme, setTheme } = useTheme();
   const [lang, setLang] = useState<LanguageCode>(session.profile.language || 'en');
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
 
@@ -574,10 +578,10 @@ export function CustomerDashboard({
   ].includes(nav);
 
   return (
-    <div dir={t.dir} className="min-h-screen flex bg-[#F4F6F9] text-[#0B192C]">
+    <div dir={t.dir} className="min-h-screen flex bg-[#F4F6F9] dark:bg-[#08111E] text-[#0B192C] dark:text-slate-100">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0B192C] text-white flex flex-col transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0B192C] dark:bg-[#060E1A] border-r border-white/10 text-white flex flex-col transition-transform lg:static lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -696,12 +700,12 @@ export function CustomerDashboard({
       {/* Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 shrink-0">
+        <header className="h-16 bg-white dark:bg-[#0F1C2E] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 flex-1 max-w-2xl min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700 cursor-pointer"
+              className="lg:hidden p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -719,20 +723,22 @@ export function CustomerDashboard({
                   }
                 }}
                 placeholder={t.actions.searchPlaceholder}
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#0B192C]"
+                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#0B1524] text-[#0B192C] dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:bg-white dark:focus:bg-[#0A1422] focus:border-[#0B192C] dark:focus:border-[#C59B38]"
               />
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <ThemeToggleButton compact />
+
             <button
               type="button"
               onClick={() => setNav('settings')}
               title="Configure session timeout"
               className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded-lg cursor-pointer whitespace-nowrap ${
                 remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 30
-                  ? 'border-amber-300 bg-amber-50 text-amber-900'
-                  : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                  ? 'border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               <Clock className="w-3.5 h-3.5 text-[#C59B38]" />
@@ -749,7 +755,7 @@ export function CustomerDashboard({
               value={lang}
               onChange={(e) => setLang(e.target.value as LanguageCode)}
               aria-label="Language"
-              className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white text-[#0B192C] cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 cursor-pointer"
             >
               <option value="en">EN</option>
               <option value="so">SO</option>
@@ -759,9 +765,9 @@ export function CustomerDashboard({
             <button
               type="button"
               onClick={() => setNav('upload')}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg hover:bg-[#132844] cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-xs font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer whitespace-nowrap"
             >
-              <UploadCloud className="w-4 h-4 text-[#C59B38]" />
+              <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
               <span className="hidden sm:inline">{t.actions.uploadFiles}</span>
             </button>
           </div>
@@ -769,9 +775,9 @@ export function CustomerDashboard({
 
         {/* Billing / Account Restriction Notification Banner */}
         {dash?.isWriteBlocked && (
-          <div className="bg-red-50 border-b border-red-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs text-red-900">
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+          <div className="bg-red-50 dark:bg-red-950/40 border-b border-red-200 dark:border-red-800/60 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs text-red-900 dark:text-red-200">
+              <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
               <span>
                 <strong>{t.labels.paymentRequired}:</strong> {dash.blockReason} Existing documents
                 remain safely preserved.
@@ -780,7 +786,7 @@ export function CustomerDashboard({
             <button
               type="button"
               onClick={() => setNav('subscription')}
-              className="text-xs font-semibold text-red-900 underline cursor-pointer"
+              className="text-xs font-semibold text-red-900 dark:text-red-200 underline cursor-pointer"
             >
               View Billing Status
             </button>
@@ -792,8 +798,8 @@ export function CustomerDashboard({
           <div
             className={`border-b px-6 py-2.5 flex items-center justify-between text-xs ${
               dash.storage.alertLevel === 'full_100'
-                ? 'bg-red-50 border-red-200 text-red-900'
-                : 'bg-amber-50 border-amber-200 text-amber-900'
+                ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/60 text-red-900 dark:text-red-200'
+                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200'
             }`}
           >
             <span>
@@ -822,8 +828,8 @@ export function CustomerDashboard({
             <div
               className={`px-4 py-3 rounded-lg border text-xs font-medium flex items-center justify-between ${
                 toast.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-red-50 border-red-200 text-red-800'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300'
+                  : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/60 text-red-800 dark:text-red-300'
               }`}
             >
               <span>{toast.text}</span>
@@ -838,12 +844,12 @@ export function CustomerDashboard({
           {/* 1. DASHBOARD OVERVIEW */}
           {nav === 'dashboard' && dash && (
             <div className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <h1 className="text-xl font-bold text-[#0B192C]">
+                  <h1 className="text-xl font-bold text-[#0B192C] dark:text-slate-100">
                     {session.tenant?.officeName}
                   </h1>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                     {session.tenant?.officeAddress || t.labels.officeWorkspace} ·{' '}
                     {dash.subscription?.planName || 'Active Plan'}
                   </p>
@@ -852,15 +858,15 @@ export function CustomerDashboard({
                   <button
                     type="button"
                     onClick={() => setNav('upload')}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] text-white text-sm font-semibold rounded-lg hover:bg-[#132844] cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
                   >
-                    <UploadCloud className="w-4 h-4 text-[#C59B38]" />
+                    <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
                     <span>{t.actions.uploadFiles}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setNav('folders')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 border border-slate-300 text-xs font-semibold text-[#0B192C] rounded-lg hover:bg-slate-50 cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0B192C] dark:text-slate-200 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <FolderPlus className="w-4 h-4" />
                     <span>{t.actions.newFolder}</span>
@@ -873,53 +879,63 @@ export function CustomerDashboard({
                 <button
                   type="button"
                   onClick={() => setNav('documents')}
-                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer"
+                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer"
                 >
-                  <div className="text-xs text-slate-500">{t.labels.totalDocuments}</div>
-                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#0B192C]">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {t.labels.totalDocuments}
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#0B192C] dark:text-slate-100">
                     {dash.counts.totalActive}
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setNav('not_started')}
-                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer"
+                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer"
                 >
-                  <div className="text-xs text-slate-500">{t.statuses.not_started}</div>
-                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-700">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {t.statuses.not_started}
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-700 dark:text-slate-200">
                     {dash.counts.notStarted}
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setNav('in_progress')}
-                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer"
+                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer"
                 >
-                  <div className="text-xs text-slate-500">{t.statuses.in_progress}</div>
-                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-amber-700">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {t.statuses.in_progress}
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400">
                     {dash.counts.inProgress}
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setNav('completed')}
-                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer"
+                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer"
                 >
-                  <div className="text-xs text-slate-500">{t.statuses.completed}</div>
-                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-700">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {t.statuses.completed}
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                     {dash.counts.completed}
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setNav('storage')}
-                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer col-span-2 lg:col-span-1"
+                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer col-span-2 lg:col-span-1"
                 >
-                  <div className="text-xs text-slate-500">{t.labels.storageUsed}</div>
-                  <div className="mt-1.5 text-lg font-bold font-mono tabular-nums text-[#0B192C]">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {t.labels.storageUsed}
+                  </div>
+                  <div className="mt-1.5 text-lg font-bold font-mono tabular-nums text-[#0B192C] dark:text-slate-100">
                     {formatBytes(dash.storage.usedBytes)}
                   </div>
-                  <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                     of {formatBytes(dash.storage.limitBytes)} ({dash.storage.usagePercent}%)
                   </div>
                 </button>
@@ -927,24 +943,24 @@ export function CustomerDashboard({
 
               {/* Quick Folder Strip + Recent Documents */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
-                  <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-[#0B192C]">
+                <div className="lg:col-span-8 bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-[#0B192C] dark:text-slate-100">
                       {t.nav.recentDocuments}
                     </h2>
                     <button
                       type="button"
                       onClick={() => setNav('documents')}
-                      className="text-xs font-medium text-[#0B192C] hover:underline cursor-pointer"
+                      className="text-xs font-medium text-[#0B192C] dark:text-[#C59B38] hover:underline cursor-pointer"
                     >
                       View All
                     </button>
                   </div>
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
                     {dash.recentDocuments.map((doc) => (
                       <div
                         key={doc.id}
-                        className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50"
+                        className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40"
                       >
                         <button
                           type="button"
@@ -953,10 +969,10 @@ export function CustomerDashboard({
                         >
                           <FileTypeIcon extension={doc.extension} />
                           <div className="min-w-0">
-                            <div className="text-sm font-medium text-[#0B192C] truncate">
+                            <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100 truncate">
                               {doc.name}
                             </div>
-                            <div className="text-xs text-slate-500">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
                               {doc.categoryName} · {doc.extension.toUpperCase()} ·{' '}
                               <span className="font-mono tabular-nums">
                                 {formatBytes(doc.sizeBytes)}
@@ -971,7 +987,7 @@ export function CustomerDashboard({
                           />
                           <a
                             href={doc.downloadUrl}
-                            className="p-1.5 border border-slate-200 rounded-md hover:bg-slate-100 text-slate-700"
+                            className="p-1.5 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
                             title={t.actions.download}
                           >
                             <Download className="w-3.5 h-3.5" />
@@ -980,7 +996,7 @@ export function CustomerDashboard({
                       </div>
                     ))}
                     {dash.recentDocuments.length === 0 && (
-                      <div className="p-8 text-center text-sm text-slate-500">
+                      <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                         Your office vault is ready. Upload your first document to begin.
                       </div>
                     )}
@@ -988,13 +1004,15 @@ export function CustomerDashboard({
                 </div>
 
                 <div className="lg:col-span-4 space-y-4">
-                  <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-5">
                     <div className="flex items-center justify-between mb-3">
-                      <h2 className="text-sm font-semibold text-[#0B192C]">Folders</h2>
+                      <h2 className="text-sm font-semibold text-[#0B192C] dark:text-slate-100">
+                        Folders
+                      </h2>
                       <button
                         type="button"
                         onClick={() => setNav('folders')}
-                        className="text-xs text-[#0B192C] hover:underline cursor-pointer"
+                        className="text-xs text-[#0B192C] dark:text-[#C59B38] hover:underline cursor-pointer"
                       >
                         Manage
                       </button>
@@ -1008,9 +1026,9 @@ export function CustomerDashboard({
                             setSelectedFolderId(f.id);
                             setNav('documents');
                           }}
-                          className="w-full px-3 py-2 rounded-lg border border-slate-200 hover:border-[#0B192C] flex items-center justify-between text-xs cursor-pointer"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0B192C] dark:hover:border-[#C59B38] flex items-center justify-between text-xs cursor-pointer"
                         >
-                          <span className="flex items-center gap-2 font-medium text-[#0B192C] truncate">
+                          <span className="flex items-center gap-2 font-medium text-[#0B192C] dark:text-slate-100 truncate">
                             <Folder className="w-4 h-4 text-[#C59B38] shrink-0" />
                             <span className="truncate">{f.name}</span>
                           </span>
@@ -1020,9 +1038,9 @@ export function CustomerDashboard({
                   </div>
 
                   {dash.notifications.length > 0 && (
-                    <div className="bg-white border border-slate-200 rounded-xl p-5">
+                    <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-5">
                       <div className="flex items-center justify-between mb-3">
-                        <h2 className="text-sm font-semibold text-[#0B192C] flex items-center gap-1.5">
+                        <h2 className="text-sm font-semibold text-[#0B192C] dark:text-slate-100 flex items-center gap-1.5">
                           <Bell className="w-4 h-4 text-[#C59B38]" />
                           <span>Office Notices</span>
                         </h2>
@@ -1032,16 +1050,23 @@ export function CustomerDashboard({
                             await apiFetch('/api/tenant/notifications/read', { method: 'POST' });
                             await loadDashboard();
                           }}
-                          className="text-[11px] text-slate-500 hover:text-[#0B192C] cursor-pointer"
+                          className="text-[11px] text-slate-500 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-200 cursor-pointer"
                         >
                           Mark read
                         </button>
                       </div>
                       <div className="space-y-2.5">
                         {dash.notifications.slice(0, 4).map((n) => (
-                          <div key={n.id} className="text-xs border-b border-slate-100 pb-2 last:border-0">
-                            <div className="font-semibold text-[#0B192C]">{n.title}</div>
-                            <div className="text-slate-600 mt-0.5">{n.message}</div>
+                          <div
+                            key={n.id}
+                            className="text-xs border-b border-slate-100 dark:border-slate-800 pb-2 last:border-0"
+                          >
+                            <div className="font-semibold text-[#0B192C] dark:text-slate-100">
+                              {n.title}
+                            </div>
+                            <div className="text-slate-600 dark:text-slate-300 mt-0.5">
+                              {n.message}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1079,17 +1104,17 @@ export function CustomerDashboard({
           {isDocumentListView && (
             <div className="space-y-4">
               {/* Filter & Control Toolbar */}
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h1 className="text-base font-bold text-[#0B192C]">
+                    <h1 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
                       {navItems.find((n) => n.id === nav)?.label}
                     </h1>
                     {selectedFolderId !== null && (
                       <button
                         type="button"
                         onClick={() => setSelectedFolderId(null)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-slate-100 rounded-md text-[#0B192C] cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-slate-100 dark:bg-slate-800 rounded-md text-[#0B192C] dark:text-slate-100 cursor-pointer"
                       >
                         <span>
                           Folder: {folders.find((f) => f.id === selectedFolderId)?.name || 'Selected'}
@@ -1106,8 +1131,8 @@ export function CustomerDashboard({
                         onClick={() => setShowArchivedInSearch(!showArchivedInSearch)}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
                           showArchivedInSearch
-                            ? 'bg-[#0B192C] text-white border-[#0B192C]'
-                            : 'bg-white text-slate-700 border-slate-200'
+                            ? 'bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] border-[#0B192C] dark:border-[#C59B38]'
+                            : 'bg-white dark:bg-[#0A1422] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                         }`}
                       >
                         <Archive className="w-3.5 h-3.5" />
@@ -1115,12 +1140,14 @@ export function CustomerDashboard({
                       </button>
                     )}
 
-                    <div className="flex items-center bg-slate-100 p-1 rounded-lg">
+                    <div className="flex items-center bg-slate-100 dark:bg-[#0B1524] p-1 rounded-lg">
                       <button
                         type="button"
                         onClick={() => setViewLayout('list')}
                         className={`p-1.5 rounded cursor-pointer ${
-                          viewLayout === 'list' ? 'bg-white shadow-sm text-[#0B192C]' : 'text-slate-500'
+                          viewLayout === 'list'
+                            ? 'bg-white dark:bg-[#0F1C2E] shadow-sm text-[#0B192C] dark:text-slate-100'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                         title="List view"
                       >
@@ -1130,7 +1157,9 @@ export function CustomerDashboard({
                         type="button"
                         onClick={() => setViewLayout('grid')}
                         className={`p-1.5 rounded cursor-pointer ${
-                          viewLayout === 'grid' ? 'bg-white shadow-sm text-[#0B192C]' : 'text-slate-500'
+                          viewLayout === 'grid'
+                            ? 'bg-white dark:bg-[#0F1C2E] shadow-sm text-[#0B192C] dark:text-slate-100'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                         title="Grid view"
                       >
@@ -1141,9 +1170,9 @@ export function CustomerDashboard({
                 </div>
 
                 {/* Status segmented tabs + advanced filter controls */}
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                   {!['not_started', 'in_progress', 'completed', 'trash'].includes(nav) && (
-                    <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                    <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0B1524] rounded-lg">
                       {(['all', 'not_started', 'in_progress', 'completed'] as const).map((st) => (
                         <button
                           key={st}
@@ -1154,8 +1183,8 @@ export function CustomerDashboard({
                           }}
                           className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
                             statusFilter === st
-                              ? 'bg-white text-[#0B192C] shadow-sm'
-                              : 'text-slate-600 hover:text-[#0B192C]'
+                              ? 'bg-white dark:bg-[#0F1C2E] text-[#0B192C] dark:text-slate-100 shadow-sm'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-200'
                           }`}
                         >
                           {st === 'all' ? 'All' : t.statuses[st]}
@@ -1170,7 +1199,7 @@ export function CustomerDashboard({
                       setSelectedCategoryId(e.target.value ? Number(e.target.value) : null);
                       setPage(1);
                     }}
-                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100"
                   >
                     <option value="">All Categories</option>
                     {categories.map((c) => (
@@ -1186,7 +1215,7 @@ export function CustomerDashboard({
                       setSelectedFolderId(e.target.value ? Number(e.target.value) : null);
                       setPage(1);
                     }}
-                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100"
                   >
                     <option value="">All Folders</option>
                     {folders.map((f) => (
@@ -1202,7 +1231,7 @@ export function CustomerDashboard({
                       setExtensionFilter(e.target.value);
                       setPage(1);
                     }}
-                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100"
                   >
                     <option value="">All File Types</option>
                     <option value="pdf">PDF</option>
@@ -1218,14 +1247,14 @@ export function CustomerDashboard({
                     value={dateFrom}
                     onChange={(e) => setDateFrom(e.target.value)}
                     title="Uploaded from"
-                    className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-white"
+                    className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100"
                   />
                   <input
                     type="date"
                     value={dateTo}
                     onChange={(e) => setDateTo(e.target.value)}
                     title="Uploaded to"
-                    className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-white"
+                    className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100"
                   />
 
                   <select
@@ -1235,7 +1264,7 @@ export function CustomerDashboard({
                       setSortBy(by as typeof sortBy);
                       setSortOrder(ord as typeof sortOrder);
                     }}
-                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white ml-auto"
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 ml-auto"
                   >
                     <option value="createdAt:desc">Newest Uploaded</option>
                     <option value="updatedAt:desc">Recently Modified</option>
@@ -1246,17 +1275,17 @@ export function CustomerDashboard({
 
                 {/* Multi-select Batch Bar */}
                 {selectedDocIds.length > 0 && (
-                  <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-[#0B192C] font-mono tabular-nums">
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#0B192C] dark:text-slate-100 font-mono tabular-nums">
                       {selectedDocIds.length} document(s) selected
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleDownloadZip(selectedDocIds)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white rounded-md font-medium cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] rounded-md font-medium cursor-pointer"
                       >
-                        <Download className="w-3.5 h-3.5 text-[#C59B38]" />
+                        <Download className="w-3.5 h-3.5 text-[#C59B38] dark:text-[#0B192C]" />
                         <span>Download ZIP</span>
                       </button>
                       {nav !== 'trash' ? (
@@ -1266,7 +1295,7 @@ export function CustomerDashboard({
                             onChange={(e) => {
                               if (e.target.value) handleBatchAction('status', e.target.value);
                             }}
-                            className="px-2.5 py-1.5 border border-slate-300 rounded-md bg-white"
+                            className="px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100"
                           >
                             <option value="">Set Status...</option>
                             <option value="not_started">Not Started</option>
@@ -1276,7 +1305,7 @@ export function CustomerDashboard({
                           <button
                             type="button"
                             onClick={() => setShowMoveModal(selectedDocIds)}
-                            className="px-2.5 py-1.5 border border-slate-300 rounded-md cursor-pointer"
+                            className="px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md cursor-pointer"
                           >
                             Move to Folder
                           </button>
@@ -1285,14 +1314,14 @@ export function CustomerDashboard({
                             onClick={() =>
                               handleBatchAction(showArchivedInSearch ? 'unarchive' : 'archive')
                             }
-                            className="px-2.5 py-1.5 border border-slate-300 rounded-md cursor-pointer"
+                            className="px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md cursor-pointer"
                           >
                             {showArchivedInSearch ? 'Unarchive' : 'Archive'}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleBatchAction('trash')}
-                            className="px-2.5 py-1.5 border border-red-300 text-red-700 rounded-md cursor-pointer"
+                            className="px-2.5 py-1.5 border border-red-300 dark:border-red-800/60 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-md cursor-pointer"
                           >
                             Move to Trash
                           </button>
@@ -1301,7 +1330,7 @@ export function CustomerDashboard({
                         <button
                           type="button"
                           onClick={() => handleBatchAction('restore')}
-                          className="px-2.5 py-1.5 border border-emerald-300 text-emerald-800 rounded-md cursor-pointer"
+                          className="px-2.5 py-1.5 border border-emerald-300 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-md cursor-pointer"
                         >
                           Restore Selected
                         </button>
@@ -1309,7 +1338,7 @@ export function CustomerDashboard({
                       <button
                         type="button"
                         onClick={() => setSelectedDocIds([])}
-                        className="px-2 py-1.5 text-slate-500 hover:text-[#0B192C] cursor-pointer"
+                        className="px-2 py-1.5 text-slate-500 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-200 cursor-pointer"
                       >
                         Clear
                       </button>
@@ -1320,30 +1349,32 @@ export function CustomerDashboard({
 
               {/* Documents List or Grid */}
               {loadingDocs ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                   Loading documents...
                 </div>
               ) : docs.length === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-3">
-                  <FileText className="w-10 h-10 text-slate-300 mx-auto" />
-                  <div className="text-sm font-medium text-[#0B192C]">{t.labels.emptyVault}</div>
+                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-12 text-center space-y-3">
+                  <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+                  <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100">
+                    {t.labels.emptyVault}
+                  </div>
                   {nav !== 'trash' && (
                     <button
                       type="button"
                       onClick={() => setNav('upload')}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg cursor-pointer"
                     >
-                      <UploadCloud className="w-4 h-4 text-[#C59B38]" />
+                      <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
                       <span>{t.actions.uploadFiles}</span>
                     </button>
                   )}
                 </div>
               ) : viewLayout === 'list' ? (
-                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                        <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1524] text-xs font-semibold text-slate-600 dark:text-slate-300">
                           <th className="py-3 px-4 w-10">
                             <input
                               type="checkbox"
@@ -1361,9 +1392,9 @@ export function CustomerDashboard({
                           <th className="py-3 px-4 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 text-sm">
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                         {docs.map((doc) => (
-                          <tr key={doc.id} className="hover:bg-slate-50/80">
+                          <tr key={doc.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                             <td className="py-3 px-4">
                               <input
                                 type="checkbox"
@@ -1375,24 +1406,28 @@ export function CustomerDashboard({
                               <button
                                 type="button"
                                 onClick={() => setPreviewDocId(doc.id)}
-                                className="flex items-center gap-2.5 text-left font-medium text-[#0B192C] hover:underline cursor-pointer"
+                                className="flex items-center gap-2.5 text-left font-medium text-[#0B192C] dark:text-slate-100 hover:underline cursor-pointer"
                               >
                                 <FileTypeIcon extension={doc.extension} />
                                 <span className="truncate">{doc.name}</span>
                               </button>
-                              <div className="text-[11px] text-slate-500 font-mono truncate pl-6">
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate pl-6">
                                 {doc.referenceNumber ? `${doc.referenceNumber} · ` : ''}
                                 {doc.originalFilename}
                               </div>
                             </td>
-                            <td className="py-3 px-3 text-xs text-slate-600">
-                              <div className="font-medium text-[#0B192C]">{doc.categoryName}</div>
-                              <div className="text-slate-500">{doc.folderName}</div>
+                            <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-300">
+                              <div className="font-medium text-[#0B192C] dark:text-slate-100">
+                                {doc.categoryName}
+                              </div>
+                              <div className="text-slate-500 dark:text-slate-400">
+                                {doc.folderName}
+                              </div>
                             </td>
-                            <td className="py-3 px-3 text-xs font-mono tabular-nums text-slate-600">
+                            <td className="py-3 px-3 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
                               {doc.extension.toUpperCase()} · {formatBytes(doc.sizeBytes)}
                             </td>
-                            <td className="py-3 px-3 text-xs font-mono tabular-nums text-slate-500">
+                            <td className="py-3 px-3 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
                               <div>{formatDate(doc.createdAt)}</div>
                               <div className="text-[11px]">{formatDate(doc.updatedAt)}</div>
                             </td>
@@ -1402,7 +1437,7 @@ export function CustomerDashboard({
                                 onChange={(e) =>
                                   handleQuickStatus(doc.id, e.target.value as DocumentStatus)
                                 }
-                                className="px-2 py-1 text-xs border border-slate-200 rounded bg-white text-[#0B192C] cursor-pointer"
+                                className="px-2 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 cursor-pointer"
                               >
                                 <option value="not_started">{t.statuses.not_started}</option>
                                 <option value="in_progress">{t.statuses.in_progress}</option>
@@ -1414,14 +1449,14 @@ export function CustomerDashboard({
                                 <button
                                   type="button"
                                   onClick={() => setPreviewDocId(doc.id)}
-                                  className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                  className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
                                   title={t.actions.preview}
                                 >
                                   <Eye className="w-3.5 h-3.5" />
                                 </button>
                                 <a
                                   href={doc.downloadUrl}
-                                  className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 text-slate-700"
+                                  className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
                                   title={t.actions.download}
                                 >
                                   <Download className="w-3.5 h-3.5" />
@@ -1431,8 +1466,8 @@ export function CustomerDashboard({
                                   onClick={() => handleToggleFav(doc.id)}
                                   className={`p-1.5 border rounded cursor-pointer ${
                                     doc.isFavorite
-                                      ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4]'
-                                      : 'border-slate-200 text-slate-500 hover:bg-slate-100'
+                                      ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
+                                      : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                                   }`}
                                   title="Favorite"
                                 >
@@ -1443,7 +1478,7 @@ export function CustomerDashboard({
                                     <button
                                       type="button"
                                       onClick={() => handleCopyDoc(doc.id)}
-                                      className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 text-slate-600 cursor-pointer"
+                                      className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
                                       title="Copy file"
                                     >
                                       <Copy className="w-3.5 h-3.5" />
@@ -1451,7 +1486,7 @@ export function CustomerDashboard({
                                     <button
                                       type="button"
                                       onClick={() => handleTrashDoc(doc.id, true)}
-                                      className="p-1.5 border border-slate-200 rounded hover:bg-red-50 text-red-600 cursor-pointer"
+                                      className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 cursor-pointer"
                                       title="Move to Trash"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
@@ -1462,7 +1497,7 @@ export function CustomerDashboard({
                                     <button
                                       type="button"
                                       onClick={() => handleTrashDoc(doc.id, false)}
-                                      className="p-1.5 border border-emerald-200 rounded hover:bg-emerald-50 text-emerald-700 cursor-pointer"
+                                      className="p-1.5 border border-emerald-200 dark:border-emerald-700/60 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 cursor-pointer"
                                       title={t.actions.restore}
                                     >
                                       <RotateCcw className="w-3.5 h-3.5" />
@@ -1470,7 +1505,7 @@ export function CustomerDashboard({
                                     <button
                                       type="button"
                                       onClick={() => handlePermanentDelete(doc.id)}
-                                      className="px-2 py-1 text-xs font-medium bg-red-600 text-white rounded cursor-pointer"
+                                      className="px-2 py-1 text-xs font-medium bg-red-600 hover:bg-red-700 text-white rounded cursor-pointer"
                                     >
                                       Delete Forever
                                     </button>
@@ -1489,7 +1524,7 @@ export function CustomerDashboard({
                   {docs.map((doc) => (
                     <div
                       key={doc.id}
-                      className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-3 hover:border-[#0B192C] transition-colors"
+                      className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3 hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
@@ -1508,32 +1543,32 @@ export function CustomerDashboard({
                           onClick={() => setPreviewDocId(doc.id)}
                           className="mt-3 w-full text-left cursor-pointer"
                         >
-                          <div className="flex items-center gap-2 font-semibold text-sm text-[#0B192C]">
+                          <div className="flex items-center gap-2 font-semibold text-sm text-[#0B192C] dark:text-slate-100">
                             <FileTypeIcon extension={doc.extension} />
                             <span className="truncate">{doc.name}</span>
                           </div>
-                          <div className="mt-1 text-xs text-slate-500 truncate">
+                          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
                             {doc.categoryName} · {doc.folderName}
                           </div>
-                          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-400">
+                          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
                             {doc.extension.toUpperCase()} · {formatBytes(doc.sizeBytes)} ·{' '}
                             {formatDate(doc.createdAt)}
                           </div>
                         </button>
                       </div>
 
-                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => setPreviewDocId(doc.id)}
-                          className="text-xs font-medium text-[#0B192C] hover:underline cursor-pointer"
+                          className="text-xs font-medium text-[#0B192C] dark:text-[#C59B38] hover:underline cursor-pointer"
                         >
                           {t.actions.preview}
                         </button>
                         <div className="flex items-center gap-1.5">
                           <a
                             href={doc.downloadUrl}
-                            className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 text-slate-700"
+                            className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
                             title={t.actions.download}
                           >
                             <Download className="w-3.5 h-3.5" />
@@ -1541,11 +1576,13 @@ export function CustomerDashboard({
                           <button
                             type="button"
                             onClick={() => handleToggleFav(doc.id)}
-                            className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 cursor-pointer"
+                            className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                           >
                             <Star
                               className={`w-3.5 h-3.5 ${
-                                doc.isFavorite ? 'fill-[#C59B38] text-[#C59B38]' : 'text-slate-500'
+                                doc.isFavorite
+                                  ? 'fill-[#C59B38] text-[#C59B38]'
+                                  : 'text-slate-500 dark:text-slate-400'
                               }`}
                             />
                           </button>
@@ -1558,8 +1595,8 @@ export function CustomerDashboard({
 
               {/* Pagination */}
               {pagination.totalPages > 1 && (
-                <div className="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs">
-                  <span className="text-slate-500 font-mono tabular-nums">
+                <div className="flex items-center justify-between bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 text-xs">
+                  <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                     Page {pagination.page} of {pagination.totalPages} ({pagination.total} documents)
                   </span>
                   <div className="flex items-center gap-2">
@@ -1567,7 +1604,7 @@ export function CustomerDashboard({
                       type="button"
                       disabled={page <= 1}
                       onClick={() => setPage((p) => p - 1)}
-                      className="px-3 py-1.5 border border-slate-200 rounded-md disabled:opacity-40 cursor-pointer"
+                      className="px-3 py-1.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md disabled:opacity-40 cursor-pointer"
                     >
                       Previous
                     </button>
@@ -1575,7 +1612,7 @@ export function CustomerDashboard({
                       type="button"
                       disabled={page >= pagination.totalPages}
                       onClick={() => setPage((p) => p + 1)}
-                      className="px-3 py-1.5 border border-slate-200 rounded-md disabled:opacity-40 cursor-pointer"
+                      className="px-3 py-1.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md disabled:opacity-40 cursor-pointer"
                     >
                       Next
                     </button>
@@ -1588,9 +1625,11 @@ export function CustomerDashboard({
           {/* 7. FOLDERS AND CATEGORIES */}
           {nav === 'folders' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+              <div className="lg:col-span-7 bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-base font-bold text-[#0B192C]">Office Folders</h2>
+                  <h2 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+                    Office Folders
+                  </h2>
                   <div className="relative w-56">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -1598,7 +1637,7 @@ export function CustomerDashboard({
                       value={folderSearch}
                       onChange={(e) => setFolderSearch(e.target.value)}
                       placeholder="Search folders..."
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 rounded-lg"
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg"
                     />
                   </div>
                 </div>
@@ -1610,12 +1649,12 @@ export function CustomerDashboard({
                     value={newFolderName}
                     onChange={(e) => setNewFolderName(e.target.value)}
                     placeholder="New folder name..."
-                    className="flex-1 min-w-[180px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="flex-1 min-w-[180px] px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                   <select
                     value={newFolderParentId}
                     onChange={(e) => setNewFolderParentId(e.target.value)}
-                    className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                    className="px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100"
                   >
                     <option value="">Top Level</option>
                     {folders.map((f) => (
@@ -1627,14 +1666,14 @@ export function CustomerDashboard({
                   <button
                     type="submit"
                     disabled={dash?.isWriteBlocked}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
                   >
-                    <FolderPlus className="w-3.5 h-3.5 text-[#C59B38]" />
+                    <FolderPlus className="w-3.5 h-3.5 text-[#C59B38] dark:text-[#0B192C]" />
                     <span>Create</span>
                   </button>
                 </form>
 
-                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+                <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
                   {folders.map((f) => {
                     const parentName = f.parentId
                       ? folders.find((p) => p.id === f.parentId)?.name
@@ -1654,8 +1693,10 @@ export function CustomerDashboard({
                         >
                           <Folder className="w-4 h-4 text-[#C59B38] shrink-0" />
                           <div className="min-w-0">
-                            <div className="font-medium text-[#0B192C] truncate">{f.name}</div>
-                            <div className="text-[11px] text-slate-500">
+                            <div className="font-medium text-[#0B192C] dark:text-slate-100 truncate">
+                              {f.name}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
                               {parentName ? `Inside ${parentName} · ` : ''}
                               <span className="font-mono tabular-nums">
                                 {f.documentCount ?? 0} docs
@@ -1671,14 +1712,14 @@ export function CustomerDashboard({
                               setRenamingFolder(f);
                               setRenameFolderValue(f.name);
                             }}
-                            className="px-2.5 py-1 text-xs border border-slate-200 rounded hover:bg-slate-100 cursor-pointer"
+                            className="px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                           >
                             Rename
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteEmptyFolder(f.id)}
-                            className="px-2.5 py-1 text-xs border border-red-200 text-red-700 rounded hover:bg-red-50 cursor-pointer"
+                            className="px-2.5 py-1 text-xs border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                           >
                             Delete
                           </button>
@@ -1689,10 +1730,12 @@ export function CustomerDashboard({
                 </div>
               </div>
 
-              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+              <div className="lg:col-span-5 bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
                 <div>
-                  <h2 className="text-base font-bold text-[#0B192C]">Nootaayo Categories</h2>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <h2 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+                    Nootaayo Categories
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                     Default Nootaayo classifications plus custom categories for your office.
                   </p>
                 </div>
@@ -1704,19 +1747,19 @@ export function CustomerDashboard({
                     value={newCategoryName}
                     onChange={(e) => setNewCategoryName(e.target.value)}
                     placeholder="Add custom category..."
-                    className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="flex-1 px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                   <button
                     type="submit"
                     disabled={dash?.isWriteBlocked}
-                    className="inline-flex items-center gap-1 px-3.5 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3.5 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add</span>
                   </button>
                 </form>
 
-                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+                <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
                   {categories.map((c) => (
                     <button
                       key={c.id}
@@ -1725,10 +1768,10 @@ export function CustomerDashboard({
                         setSelectedCategoryId(c.id);
                         setNav('documents');
                       }}
-                      className="w-full px-4 py-2.5 flex items-center justify-between text-xs hover:bg-slate-50 cursor-pointer"
+                      className="w-full px-4 py-2.5 flex items-center justify-between text-xs hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
                     >
-                      <span className="font-medium text-[#0B192C]">{c.name}</span>
-                      <span className="font-mono tabular-nums text-slate-500">
+                      <span className="font-medium text-[#0B192C] dark:text-slate-100">{c.name}</span>
+                      <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {c.documentCount ?? 0} docs
                       </span>
                     </button>
@@ -1741,32 +1784,34 @@ export function CustomerDashboard({
           {/* 12. STORAGE USAGE */}
           {nav === 'storage' && storageDetail && (
             <div className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl p-6">
+              <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6">
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                   <div>
-                    <h2 className="text-lg font-bold text-[#0B192C]">Cloud Storage Allocation</h2>
-                    <p className="text-xs text-slate-500">
+                    <h2 className="text-lg font-bold text-[#0B192C] dark:text-slate-100">
+                      Cloud Storage Allocation
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Private tenant storage utilization across all active and trashed documents
                     </p>
                   </div>
                   <div className="text-right font-mono tabular-nums">
-                    <div className="text-xl font-bold text-[#0B192C]">
+                    <div className="text-xl font-bold text-[#0B192C] dark:text-slate-100">
                       {storageDetail.usagePercent}% Used
                     </div>
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
                       {formatBytes(storageDetail.availableBytes)} available
                     </div>
                   </div>
                 </div>
 
-                <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
+                <div className="h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                   <div
                     className={`h-full ${
                       storageDetail.usagePercent >= 100
                         ? 'bg-red-600'
                         : storageDetail.usagePercent >= 80
                           ? 'bg-amber-500'
-                          : 'bg-[#0B192C]'
+                          : 'bg-[#0B192C] dark:bg-[#C59B38]'
                     }`}
                     style={{ width: `${Math.min(100, storageDetail.usagePercent)}%` }}
                   />
@@ -1774,20 +1819,20 @@ export function CustomerDashboard({
 
                 <div className="mt-4 grid grid-cols-3 gap-4 text-xs">
                   <div>
-                    <div className="text-slate-500">Total Capacity</div>
-                    <div className="font-mono font-semibold text-sm tabular-nums">
+                    <div className="text-slate-500 dark:text-slate-400">Total Capacity</div>
+                    <div className="font-mono font-semibold text-sm tabular-nums text-[#0B192C] dark:text-slate-100">
                       {formatBytes(storageDetail.limitBytes)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">Used Storage</div>
-                    <div className="font-mono font-semibold text-sm tabular-nums">
+                    <div className="text-slate-500 dark:text-slate-400">Used Storage</div>
+                    <div className="font-mono font-semibold text-sm tabular-nums text-[#0B192C] dark:text-slate-100">
                       {formatBytes(storageDetail.usedBytes)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">Stored Files</div>
-                    <div className="font-mono font-semibold text-sm tabular-nums">
+                    <div className="text-slate-500 dark:text-slate-400">Stored Files</div>
+                    <div className="font-mono font-semibold text-sm tabular-nums text-[#0B192C] dark:text-slate-100">
                       {storageDetail.documentCount}
                     </div>
                   </div>
@@ -1803,8 +1848,10 @@ export function CustomerDashboard({
               />
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
-                  <h3 className="text-sm font-semibold text-[#0B192C]">Usage by File Format</h3>
+                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
+                  <h3 className="text-sm font-semibold text-[#0B192C] dark:text-slate-100">
+                    Usage by File Format
+                  </h3>
                   {storageDetail.byType.map((row) => {
                     const pct =
                       storageDetail.usedBytes > 0
@@ -1813,23 +1860,26 @@ export function CustomerDashboard({
                     return (
                       <div key={row.extension} className="space-y-1">
                         <div className="flex justify-between text-xs">
-                          <span className="font-mono font-medium">
+                          <span className="font-mono font-medium text-[#0B192C] dark:text-slate-100">
                             {row.extension} ({row.count})
                           </span>
-                          <span className="font-mono tabular-nums text-slate-600">
+                          <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
                             {formatBytes(row.bytes)} · {pct}%
                           </span>
                         </div>
-                        <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                          <div className="h-full bg-[#0B192C]" style={{ width: `${pct}%` }} />
+                        <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#0B192C] dark:bg-[#C59B38]"
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
                       </div>
                     );
                   })}
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
-                  <h3 className="text-sm font-semibold text-[#0B192C]">
+                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
+                  <h3 className="text-sm font-semibold text-[#0B192C] dark:text-slate-100">
                     Usage by Nootaayo Category
                   </h3>
                   {storageDetail.byCategory.map((row) => {
@@ -1840,14 +1890,14 @@ export function CustomerDashboard({
                     return (
                       <div key={row.category} className="space-y-1">
                         <div className="flex justify-between text-xs">
-                          <span className="font-medium">
+                          <span className="font-medium text-[#0B192C] dark:text-slate-100">
                             {row.category} ({row.count})
                           </span>
-                          <span className="font-mono tabular-nums text-slate-600">
+                          <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
                             {formatBytes(row.bytes)} · {pct}%
                           </span>
                         </div>
-                        <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                           <div className="h-full bg-[#C59B38]" style={{ width: `${pct}%` }} />
                         </div>
                       </div>
@@ -1861,15 +1911,17 @@ export function CustomerDashboard({
           {/* 13. SUBSCRIPTION & BILLING */}
           {nav === 'subscription' && subInfo && (
             <div className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl p-6 grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
-                  <div className="text-xs text-slate-500">Current Plan</div>
-                  <div className="mt-1 text-lg font-bold text-[#0B192C]">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Current Plan</div>
+                  <div className="mt-1 text-lg font-bold text-[#0B192C] dark:text-slate-100">
                     {subInfo.currentSubscription?.planName || 'None'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">Subscription Status</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Subscription Status
+                  </div>
                   <div className="mt-1">
                     <AccountStatusLabel
                       status={subInfo.currentSubscription?.status || 'inactive'}
@@ -1877,28 +1929,30 @@ export function CustomerDashboard({
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">Billing Amount</div>
-                  <div className="mt-1 text-lg font-bold font-mono tabular-nums text-[#0B192C]">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Billing Amount</div>
+                  <div className="mt-1 text-lg font-bold font-mono tabular-nums text-[#0B192C] dark:text-slate-100">
                     {subInfo.currentSubscription
                       ? `${formatCurrency(subInfo.currentSubscription.priceCents)} / ${subInfo.currentSubscription.billingCycle}`
                       : '—'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">Expiration Date</div>
-                  <div className="mt-1 text-base font-mono tabular-nums text-[#0B192C]">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Expiration Date</div>
+                  <div className="mt-1 text-base font-mono tabular-nums text-[#0B192C] dark:text-slate-100">
                     {formatDate(subInfo.currentSubscription?.expirationDate)}
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200">
-                  <h3 className="text-sm font-semibold text-[#0B192C]">Office Payment History</h3>
+              <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+                  <h3 className="text-sm font-semibold text-[#0B192C] dark:text-slate-100">
+                    Office Payment History
+                  </h3>
                 </div>
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1524] text-xs font-semibold text-slate-600 dark:text-slate-300">
                       <th className="py-3 px-4">Reference</th>
                       <th className="py-3 px-4">Method</th>
                       <th className="py-3 px-4">Amount</th>
@@ -1906,12 +1960,16 @@ export function CustomerDashboard({
                       <th className="py-3 px-4">Date</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {subInfo.payments.map((p) => (
-                      <tr key={p.id}>
-                        <td className="py-3 px-4 font-mono text-xs">{p.referenceNumber}</td>
-                        <td className="py-3 px-4 text-xs uppercase">{p.paymentMethod}</td>
-                        <td className="py-3 px-4 font-mono text-xs tabular-nums">
+                      <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-4 font-mono text-xs text-slate-700 dark:text-slate-300">
+                          {p.referenceNumber}
+                        </td>
+                        <td className="py-3 px-4 text-xs uppercase text-slate-700 dark:text-slate-300">
+                          {p.paymentMethod}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs tabular-nums text-[#0B192C] dark:text-slate-100">
                           {formatCurrency(p.amountCents, p.currency)}
                         </td>
                         <td className="py-3 px-4">
@@ -1919,7 +1977,7 @@ export function CustomerDashboard({
                             status={p.status === 'confirmed' ? 'active' : p.status}
                           />
                         </td>
-                        <td className="py-3 px-4 font-mono text-xs tabular-nums">
+                        <td className="py-3 px-4 font-mono text-xs tabular-nums text-slate-600 dark:text-slate-400">
                           {formatDateTime(p.paidAt)}
                         </td>
                       </tr>
@@ -1935,11 +1993,13 @@ export function CustomerDashboard({
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <form
                 onSubmit={handleSaveSettings}
-                className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+                className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
               >
-                <h2 className="text-base font-bold text-[#0B192C]">Office Profile & Localization</h2>
+                <h2 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+                  Office Profile & Localization
+                </h2>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                     Office Name
                   </label>
                   <input
@@ -1949,11 +2009,11 @@ export function CustomerDashboard({
                     onChange={(e) =>
                       setProfileForm({ ...profileForm, officeName: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                     Owner Full Name
                   </label>
                   <input
@@ -1961,21 +2021,23 @@ export function CustomerDashboard({
                     required
                     value={profileForm.fullName}
                     onChange={(e) => setProfileForm({ ...profileForm, fullName: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Phone</label>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                      Phone
+                    </label>
                     <input
                       type="text"
                       value={profileForm.phone}
                       onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                       Workspace Language
                     </label>
                     <select
@@ -1986,7 +2048,7 @@ export function CustomerDashboard({
                           language: e.target.value as LanguageCode,
                         })
                       }
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                     >
                       <option value="en">English</option>
                       <option value="so">Af-Soomaali</option>
@@ -1995,7 +2057,7 @@ export function CustomerDashboard({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                     Office Address
                   </label>
                   <input
@@ -2004,12 +2066,12 @@ export function CustomerDashboard({
                     onChange={(e) =>
                       setProfileForm({ ...profileForm, officeAddress: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                  className="px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg cursor-pointer"
                 >
                   {t.actions.saveChanges}
                 </button>
@@ -2017,22 +2079,24 @@ export function CustomerDashboard({
 
               <form
                 onSubmit={handleChangePassword}
-                className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 h-fit"
+                className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4 h-fit"
               >
-                <h2 className="text-base font-bold text-[#0B192C]">Account Password</h2>
+                <h2 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+                  Account Password
+                </h2>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                     Current Password
                   </label>
                   <input
                     type="password"
                     value={pwdForm.currentPassword}
                     onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                     New Password (min. 8 characters)
                   </label>
                   <input
@@ -2041,16 +2105,53 @@ export function CustomerDashboard({
                     minLength={8}
                     value={pwdForm.newPassword}
                     onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                  className="px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg cursor-pointer"
                 >
                   Update Password
                 </button>
               </form>
+
+              <div className="lg:col-span-2 bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+                    Appearance Theme
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Switch between light and dark mode for your office workspace. Saved automatically in this browser.
+                  </p>
+                </div>
+                <div className="inline-flex items-center gap-1.5 p-1 rounded-lg bg-slate-100 dark:bg-[#0B1524] border border-slate-200 dark:border-slate-800 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setTheme('light')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                      theme === 'light'
+                        ? 'bg-white text-[#0B192C] shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5 text-[#C59B38]" />
+                    <span>Light</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTheme('dark')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                      theme === 'dark'
+                        ? 'bg-[#C59B38] text-[#0B192C] shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Moon className="w-3.5 h-3.5" />
+                    <span>Dark</span>
+                  </button>
+                </div>
+              </div>
 
               <div className="lg:col-span-2">
                 <SessionTimeoutSettings
@@ -2077,13 +2178,15 @@ export function CustomerDashboard({
 
       {/* Move to Folder Modal */}
       {showMoveModal && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-sm p-6 space-y-4">
-            <h3 className="text-base font-bold text-[#0B192C]">Move Selected Documents</h3>
+        <div className="fixed inset-0 z-50 bg-black/45 dark:bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0F1C2E] rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-sm p-6 space-y-4">
+            <h3 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+              Move Selected Documents
+            </h3>
             <select
               value={moveTargetFolderId}
               onChange={(e) => setMoveTargetFolderId(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             >
               <option value="">Root Vault</option>
               {folders.map((f) => (
@@ -2096,7 +2199,7 @@ export function CustomerDashboard({
               <button
                 type="button"
                 onClick={() => setShowMoveModal(null)}
-                className="px-3.5 py-2 text-xs border border-slate-300 rounded-lg cursor-pointer"
+                className="px-3.5 py-2 text-xs border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
               >
                 Cancel
               </button>
@@ -2109,7 +2212,7 @@ export function CustomerDashboard({
                   );
                   setShowMoveModal(null);
                 }}
-                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-white rounded-lg cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] rounded-lg cursor-pointer"
               >
                 Move Files
               </button>
@@ -2120,30 +2223,32 @@ export function CustomerDashboard({
 
       {/* Rename Folder Modal */}
       {renamingFolder && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/45 dark:bg-black/70 flex items-center justify-center p-4">
           <form
             onSubmit={handleRenameFolder}
-            className="bg-white rounded-xl border border-slate-200 w-full max-w-sm p-6 space-y-4"
+            className="bg-white dark:bg-[#0F1C2E] rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-sm p-6 space-y-4"
           >
-            <h3 className="text-base font-bold text-[#0B192C]">Rename Folder</h3>
+            <h3 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+              Rename Folder
+            </h3>
             <input
               type="text"
               required
               value={renameFolderValue}
               onChange={(e) => setRenameFolderValue(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setRenamingFolder(null)}
-                className="px-3.5 py-2 text-xs border border-slate-300 rounded-lg cursor-pointer"
+                className="px-3.5 py-2 text-xs border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-white rounded-lg cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] rounded-lg cursor-pointer"
               >
                 Save Name
               </button>

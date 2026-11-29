@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { apiFetch, setAuthToken } from '../lib/api';
+import { ThemeToggleButton } from '../lib/theme';
 
 interface BootstrapStatus {
   hasClaimedAdminPassword: boolean;
@@ -180,9 +181,9 @@ export function AuthScreen({
   }
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#F4F6F9]">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#F4F6F9] dark:bg-[#08111E]">
       {/* Left Institutional Navy Brand Panel */}
-      <div className="lg:col-span-5 bg-[#0B192C] text-white p-8 lg:p-14 flex flex-col justify-between">
+      <div className="lg:col-span-5 bg-[#0B192C] dark:bg-[#060E1A] text-white p-8 lg:p-14 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-white/10">
         <div>
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-[#C59B38] flex items-center justify-center text-[#0B192C] font-bold text-lg font-display">
@@ -229,16 +230,19 @@ export function AuthScreen({
       </div>
 
       {/* Right Authentication Form */}
-      <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10 lg:p-16">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-8">
+      <div className="lg:col-span-7 relative flex items-center justify-center p-6 sm:p-10 lg:p-16">
+        <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+          <ThemeToggleButton />
+        </div>
+        <div className="w-full max-w-md bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-8">
           <div className="mb-6">
-            <h2 className="text-2xl font-bold text-[#0B192C]">
+            <h2 className="text-2xl font-bold text-[#0B192C] dark:text-slate-100">
               {mode === 'login' && 'Sign in to NOOTAAYO'}
               {mode === 'claim' && 'Initialize Super Admin Access'}
               {mode === 'invite' && 'Activate Invited Office'}
               {mode === 'reset' && 'Reset Account Password'}
             </h2>
-            <p className="text-sm text-slate-500 mt-1">
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               {mode === 'login' &&
                 'Access your Super Admin console or private Nootaayo office workspace.'}
               {mode === 'claim' &&
@@ -250,19 +254,19 @@ export function AuthScreen({
           </div>
 
           {sessionNotice && !error && !notice && (
-            <div className="mb-5 p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            <div className="mb-5 p-3.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
               {sessionNotice}
             </div>
           )}
 
           {error && (
-            <div className="mb-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+            <div className="mb-5 p-3.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-xs text-red-800 dark:text-red-300">
               {error}
             </div>
           )}
 
           {notice && (
-            <div className="mb-5 p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+            <div className="mb-5 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-xs text-emerald-800 dark:text-emerald-300">
               {notice}
             </div>
           )}
@@ -271,7 +275,7 @@ export function AuthScreen({
             <>
               <form onSubmit={handleCredentialLogin} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                     Email or Username
                   </label>
                   <input
@@ -280,13 +284,15 @@ export function AuthScreen({
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder="office@example.com or banaadir_office"
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20 focus:border-[#0B192C]"
+                    className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20 dark:focus:ring-[#C59B38]/30 focus:border-[#0B192C] dark:focus:border-[#C59B38]"
                   />
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-medium text-slate-700">Password</label>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Password
+                    </label>
                     <button
                       type="button"
                       onClick={() => {
@@ -294,7 +300,7 @@ export function AuthScreen({
                         setNotice(null);
                         setMode('reset');
                       }}
-                      className="text-xs text-[#0B192C] hover:underline font-medium cursor-pointer"
+                      className="text-xs text-[#0B192C] dark:text-[#C59B38] hover:underline font-medium cursor-pointer"
                     >
                       Forgot password?
                     </button>
@@ -306,12 +312,12 @@ export function AuthScreen({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
-                      className="w-full px-3.5 py-2.5 pr-10 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20 focus:border-[#0B192C]"
+                      className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20 dark:focus:ring-[#C59B38]/30 focus:border-[#0B192C] dark:focus:border-[#C59B38]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -322,14 +328,14 @@ export function AuthScreen({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0B192C] text-white text-sm font-medium rounded-lg hover:bg-[#132844] transition-colors cursor-pointer disabled:opacity-60"
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-medium rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] transition-colors cursor-pointer disabled:opacity-60"
                 >
                   <Lock className="w-4 h-4" />
                   <span>{loading ? 'Signing in...' : 'Sign In'}</span>
                 </button>
               </form>
 
-              <div className="mt-6 pt-5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
                 {bootstrap && !bootstrap.hasClaimedAdminPassword && (
                   <button
                     type="button"
@@ -337,7 +343,7 @@ export function AuthScreen({
                       setError(null);
                       setMode('claim');
                     }}
-                    className="inline-flex items-center gap-1.5 text-[#0B192C] font-medium hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-[#0B192C] dark:text-slate-100 font-medium hover:underline cursor-pointer"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-[#C59B38]" />
                     <span>First-run Super Admin setup</span>
@@ -349,7 +355,7 @@ export function AuthScreen({
                     setError(null);
                     setMode('invite');
                   }}
-                  className="inline-flex items-center gap-1.5 text-slate-600 hover:text-[#0B192C] font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-[#0B192C] dark:hover:text-white font-medium cursor-pointer"
                 >
                   <Building2 className="w-3.5 h-3.5" />
                   <span>Have an invite code?</span>
@@ -361,15 +367,15 @@ export function AuthScreen({
           {mode === 'claim' && (
             <form onSubmit={handleClaimAdmin} className="space-y-4">
               {bootstrap?.ownerEmailHint && (
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B1524] border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
                   Super Admin Email:{' '}
-                  <span className="font-mono font-medium text-[#0B192C]">
+                  <span className="font-mono font-medium text-[#0B192C] dark:text-slate-100">
                     {bootstrap.ownerEmailHint}
                   </span>
                 </div>
               )}
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Platform Owner Name
                 </label>
                 <input
@@ -377,11 +383,11 @@ export function AuthScreen({
                   required
                   value={claimName}
                   onChange={(e) => setClaimName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20 dark:focus:ring-[#C59B38]/30"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Super Admin Password (min. 8 characters)
                 </label>
                 <input
@@ -391,13 +397,13 @@ export function AuthScreen({
                   value={claimPassword}
                   onChange={(e) => setClaimPassword(e.target.value)}
                   placeholder="Create a strong password"
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20 dark:focus:ring-[#C59B38]/30"
                 />
               </div>
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0B192C] text-white text-sm font-medium rounded-lg hover:bg-[#132844] cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-medium rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
               >
                 <span>{loading ? 'Activating...' : 'Set Password & Enter Super Admin'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -405,7 +411,7 @@ export function AuthScreen({
               <button
                 type="button"
                 onClick={() => setMode('login')}
-                className="w-full text-xs text-slate-600 hover:text-[#0B192C] py-1 cursor-pointer"
+                className="w-full text-xs text-slate-600 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-white py-1 cursor-pointer"
               >
                 Back to Sign In
               </button>
@@ -415,15 +421,17 @@ export function AuthScreen({
           {mode === 'invite' && (
             <form onSubmit={handleAcceptInvite} className="space-y-4">
               {inviteInfo && (
-                <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
-                  <div className="font-semibold text-[#0B192C]">{inviteInfo.officeName}</div>
-                  <div className="text-slate-600">
+                <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B1524] border border-slate-200 dark:border-slate-800 text-xs space-y-1">
+                  <div className="font-semibold text-[#0B192C] dark:text-slate-100">
+                    {inviteInfo.officeName}
+                  </div>
+                  <div className="text-slate-600 dark:text-slate-400">
                     {inviteInfo.fullName} · {inviteInfo.email}
                   </div>
                 </div>
               )}
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Invitation Token
                 </label>
                 <input
@@ -432,11 +440,11 @@ export function AuthScreen({
                   value={inviteToken}
                   onChange={(e) => setInviteToken(e.target.value)}
                   placeholder="Paste your invitation code"
-                  className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Choose Office Password (min. 8 characters)
                 </label>
                 <input
@@ -445,20 +453,20 @@ export function AuthScreen({
                   minLength={8}
                   value={invitePassword}
                   onChange={(e) => setInvitePassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                 />
               </div>
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full px-4 py-2.5 bg-[#0B192C] text-white text-sm font-medium rounded-lg hover:bg-[#132844] cursor-pointer"
+                className="w-full px-4 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-medium rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
               >
                 {loading ? 'Activating...' : 'Activate Office Workspace'}
               </button>
               <button
                 type="button"
                 onClick={() => setMode('login')}
-                className="w-full text-xs text-slate-600 hover:text-[#0B192C] py-1 cursor-pointer"
+                className="w-full text-xs text-slate-600 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-white py-1 cursor-pointer"
               >
                 Back to Sign In
               </button>
@@ -470,7 +478,7 @@ export function AuthScreen({
               {resetStage === 'request' ? (
                 <form onSubmit={handleRequestReset} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                       Registered Email Address
                     </label>
                     <input
@@ -479,13 +487,13 @@ export function AuthScreen({
                       value={resetEmail}
                       onChange={(e) => setResetEmail(e.target.value)}
                       placeholder="owner@office.com"
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full px-4 py-2.5 bg-[#0B192C] text-white text-sm font-medium rounded-lg hover:bg-[#132844] cursor-pointer"
+                    className="w-full px-4 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-medium rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
                   >
                     {loading ? 'Sending...' : 'Request Password Reset'}
                   </button>
@@ -493,7 +501,7 @@ export function AuthScreen({
               ) : (
                 <form onSubmit={handleConfirmReset} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                       Reset Code
                     </label>
                     <input
@@ -501,11 +509,11 @@ export function AuthScreen({
                       required
                       value={resetToken}
                       onChange={(e) => setResetToken(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                       New Password (min. 8 characters)
                     </label>
                     <input
@@ -514,13 +522,13 @@ export function AuthScreen({
                       minLength={8}
                       value={newResetPassword}
                       onChange={(e) => setNewResetPassword(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full px-4 py-2.5 bg-[#0B192C] text-white text-sm font-medium rounded-lg hover:bg-[#132844] cursor-pointer"
+                    className="w-full px-4 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-medium rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
                   >
                     {loading ? 'Updating...' : 'Update Password'}
                   </button>
@@ -532,7 +540,7 @@ export function AuthScreen({
                   setMode('login');
                   setResetStage('request');
                 }}
-                className="w-full text-xs text-slate-600 hover:text-[#0B192C] py-1 cursor-pointer"
+                className="w-full text-xs text-slate-600 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-white py-1 cursor-pointer"
               >
                 Back to Sign In
               </button>

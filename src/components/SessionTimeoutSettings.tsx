@@ -91,19 +91,21 @@ export function SessionTimeoutSettings({
   }
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+    <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-[#C59B38]" />
-            <h3 className="text-base font-bold text-[#0B192C]">Session & Inactivity Timeout</h3>
+            <h3 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+              Session & Inactivity Timeout
+            </h3>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Your workspace stays signed in when you refresh the page. Choose how long your session
             stays active while idle — in minutes, seconds, or stay signed in.
           </p>
         </div>
-        <span className="shrink-0 px-2.5 py-1 rounded-md bg-slate-100 text-[#0B192C] text-xs font-mono font-medium">
+        <span className="shrink-0 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-[#0B192C] dark:text-slate-200 text-xs font-mono font-medium">
           {formatTimeoutLabel(currentTimeoutSeconds ?? 1800)}
         </span>
       </div>
@@ -112,8 +114,8 @@ export function SessionTimeoutSettings({
         <div
           className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
             localMsg.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-800'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300'
+              : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/60 text-red-800 dark:text-red-300'
           }`}
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -122,7 +124,9 @@ export function SessionTimeoutSettings({
       )}
 
       <div>
-        <div className="text-xs font-medium text-slate-700 mb-2">Quick Presets</div>
+        <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+          Quick Presets
+        </div>
         <div className="flex flex-wrap gap-2">
           {PRESETS.map((preset) => {
             const active = (currentTimeoutSeconds ?? 1800) === preset.seconds;
@@ -134,8 +138,8 @@ export function SessionTimeoutSettings({
                 onClick={() => handlePresetClick(preset.seconds)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
                   active
-                    ? 'bg-[#0B192C] text-white border-[#0B192C]'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    ? 'bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] border-[#0B192C] dark:border-[#C59B38]'
+                    : 'bg-slate-50 dark:bg-[#0B1524] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
                 {preset.label}
@@ -145,13 +149,16 @@ export function SessionTimeoutSettings({
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="pt-4 border-t border-slate-200 space-y-4">
-        <div className="text-xs font-medium text-slate-700">
+      <form
+        onSubmit={handleSubmit}
+        className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4"
+      >
+        <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
           Custom Duration (Minutes & Seconds)
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">
+            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
               Minutes (0 – 1440)
             </label>
             <input
@@ -163,11 +170,11 @@ export function SessionTimeoutSettings({
                 const v = Math.max(0, Math.min(1440, parseInt(e.target.value || '0', 10) || 0));
                 setMinutes(v);
               }}
-              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20"
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20 dark:focus:ring-[#C59B38]/30"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">
+            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
               Seconds (0 – 59)
             </label>
             <input
@@ -179,14 +186,14 @@ export function SessionTimeoutSettings({
                 const v = Math.max(0, Math.min(59, parseInt(e.target.value || '0', 10) || 0));
                 setSeconds(v);
               }}
-              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20"
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B192C]/20 dark:focus:ring-[#C59B38]/30"
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#0B192C]" />
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#0B192C] dark:text-[#C59B38]" />
             <span>
               {totalSelectedSeconds === 0
                 ? 'Setting to 0m 0s keeps you signed in across refreshes (up to 7 days).'
@@ -196,7 +203,7 @@ export function SessionTimeoutSettings({
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg hover:bg-[#132844] transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-xs font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] transition-colors cursor-pointer disabled:opacity-50"
           >
             <Clock className="w-3.5 h-3.5" />
             <span>{saving ? 'Saving...' : 'Save Custom Timeout'}</span>

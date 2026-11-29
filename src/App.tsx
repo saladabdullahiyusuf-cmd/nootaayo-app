@@ -173,9 +173,9 @@ export default function App() {
 
   if (initializing) {
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center">
-        <div className="flex items-center gap-3 text-sm font-medium text-[#0B192C]">
-          <div className="w-8 h-8 rounded-lg bg-[#0B192C] text-[#C59B38] flex items-center justify-center font-bold font-display">
+      <div className="min-h-screen bg-[#F4F6F9] dark:bg-[#08111E] flex items-center justify-center">
+        <div className="flex items-center gap-3 text-sm font-medium text-[#0B192C] dark:text-slate-100">
+          <div className="w-8 h-8 rounded-lg bg-[#0B192C] dark:bg-[#C59B38] text-[#C59B38] dark:text-[#0B192C] flex items-center justify-center font-bold font-display">
             N
           </div>
           <span>Loading NOOTAAYO workspace...</span>

@@ -160,20 +160,23 @@ export function UploadPanel({
   const totalSelectedBytes = selectedFiles.reduce((acc, f) => acc + f.size, 0);
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+    <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-[#0B192C]">Upload Existing Documents</h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <h2 className="text-lg font-bold text-[#0B192C] dark:text-slate-100">
+            Upload Existing Documents
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Files are stored in their exact original format inside your office&apos;s private vault.
-            Available space: <span className="font-mono tabular-nums">{formatBytes(availableBytes)}</span>
+            Available space:{' '}
+            <span className="font-mono tabular-nums">{formatBytes(availableBytes)}</span>
           </p>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -181,19 +184,19 @@ export function UploadPanel({
       </div>
 
       {isWriteBlocked && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+        <div className="p-4 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-xs text-red-800 dark:text-red-300">
           <strong>Uploads Paused:</strong> {blockReason}
         </div>
       )}
 
       {error && (
-        <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+        <div className="p-3.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-xs text-red-800 dark:text-red-300">
           {error}
         </div>
       )}
 
       {successMsg && (
-        <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+        <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-xs text-emerald-800 dark:text-emerald-300">
           {successMsg}
         </div>
       )}
@@ -213,10 +216,10 @@ export function UploadPanel({
         onClick={() => !isWriteBlocked && inputRef.current?.click()}
         className={`border-2 border-dashed rounded-xl p-8 text-center transition-colors ${
           isWriteBlocked
-            ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+            ? 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1524] opacity-60 cursor-not-allowed'
             : dragging
-              ? 'border-[#C59B38] bg-[#FAF4E4]/40 cursor-pointer'
-              : 'border-slate-300 hover:border-[#0B192C] bg-slate-50/50 cursor-pointer'
+              ? 'border-[#C59B38] bg-[#FAF4E4]/40 dark:bg-[#C59B38]/10 cursor-pointer'
+              : 'border-slate-300 dark:border-slate-700 hover:border-[#0B192C] dark:hover:border-[#C59B38] bg-slate-50/50 dark:bg-[#0B1524] cursor-pointer'
         }`}
       >
         <input
@@ -228,31 +231,38 @@ export function UploadPanel({
           className="hidden"
           disabled={isWriteBlocked}
         />
-        <UploadCloud className="w-9 h-9 text-[#0B192C] mx-auto mb-3" />
-        <div className="text-sm font-semibold text-[#0B192C]">
+        <UploadCloud className="w-9 h-9 text-[#0B192C] dark:text-[#C59B38] mx-auto mb-3" />
+        <div className="text-sm font-semibold text-[#0B192C] dark:text-slate-100">
           Drag and drop files here, or click to browse device
         </div>
-        <div className="text-xs text-slate-500 mt-1">
+        <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
           Supports PDF, DOCX, DOC, JPG, JPEG, PNG, XLSX, CSV, TXT · Up to 50 MB per file (15 max per
           batch)
         </div>
       </div>
 
       {selectedFiles.length > 0 && (
-        <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+        <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
           {selectedFiles.map((f, idx) => (
-            <div key={`${f.name}-${idx}`} className="px-3.5 py-2.5 flex items-center justify-between text-xs">
+            <div
+              key={`${f.name}-${idx}`}
+              className="px-3.5 py-2.5 flex items-center justify-between text-xs"
+            >
               <div className="flex items-center gap-2.5 min-w-0">
-                <FileUp className="w-4 h-4 text-[#0B192C] shrink-0" />
-                <span className="font-medium text-[#0B192C] truncate">{f.name}</span>
+                <FileUp className="w-4 h-4 text-[#0B192C] dark:text-[#C59B38] shrink-0" />
+                <span className="font-medium text-[#0B192C] dark:text-slate-100 truncate">
+                  {f.name}
+                </span>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                <span className="font-mono tabular-nums text-slate-500">{formatBytes(f.size)}</span>
+                <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {formatBytes(f.size)}
+                </span>
                 {!uploading && (
                   <button
                     type="button"
                     onClick={() => removeFile(idx)}
-                    className="text-slate-400 hover:text-red-600 cursor-pointer"
+                    className="text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -260,7 +270,7 @@ export function UploadPanel({
               </div>
             </div>
           ))}
-          <div className="px-3.5 py-2 bg-slate-50 text-xs text-slate-600 flex justify-between font-mono tabular-nums">
+          <div className="px-3.5 py-2 bg-slate-50 dark:bg-[#0B1524] text-xs text-slate-600 dark:text-slate-300 flex justify-between font-mono tabular-nums">
             <span>{selectedFiles.length} file(s) queued</span>
             <span>Total: {formatBytes(totalSelectedBytes)}</span>
           </div>
@@ -268,12 +278,14 @@ export function UploadPanel({
       )}
 
       {uploading && (
-        <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+        <div className="p-4 rounded-lg bg-slate-50 dark:bg-[#0B1524] border border-slate-200 dark:border-slate-800 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-[#0B192C]">Uploading to private storage...</span>
+            <span className="font-medium text-[#0B192C] dark:text-slate-100">
+              Uploading to private storage...
+            </span>
             <span className="font-mono tabular-nums font-semibold">{progress}%</span>
           </div>
-          <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
+          <div className="h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
             <div
               className="h-full bg-[#C59B38] transition-all duration-150"
               style={{ width: `${progress}%` }}
@@ -283,7 +295,7 @@ export function UploadPanel({
             <button
               type="button"
               onClick={handleCancelUpload}
-              className="text-xs font-medium text-red-700 hover:underline cursor-pointer"
+              className="text-xs font-medium text-red-700 dark:text-red-400 hover:underline cursor-pointer"
             >
               Cancel Upload
             </button>
@@ -296,7 +308,7 @@ export function UploadPanel({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {selectedFiles.length <= 1 && (
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Document Name
               </label>
               <input
@@ -304,19 +316,19 @@ export function UploadPanel({
                 value={documentName}
                 onChange={(e) => setDocumentName(e.target.value)}
                 placeholder="Defaults to original filename"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
               />
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Nootaayo Category
             </label>
             <select
               value={categoryId}
               onChange={(e) => setCategoryId(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             >
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -327,13 +339,13 @@ export function UploadPanel({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Folder Location
             </label>
             <select
               value={folderId}
               onChange={(e) => setFolderId(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             >
               <option value="">Root Vault</option>
               {folders.map((f) => (
@@ -345,13 +357,13 @@ export function UploadPanel({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Work Status
             </label>
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value as DocumentStatus)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             >
               <option value="not_started">Not Started</option>
               <option value="in_progress">In Progress</option>
@@ -360,7 +372,7 @@ export function UploadPanel({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Internal Reference No. (Optional)
             </label>
             <input
@@ -368,26 +380,26 @@ export function UploadPanel({
               value={referenceNumber}
               onChange={(e) => setReferenceNumber(e.target.value)}
               placeholder="REF-2026-041"
-              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Document Date (Optional)
             </label>
             <input
               type="date"
               value={documentDate}
               onChange={(e) => setDocumentDate(e.target.value)}
-              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Tags (comma separated)
             </label>
             <input
@@ -395,17 +407,19 @@ export function UploadPanel({
               value={tags}
               onChange={(e) => setTags(e.target.value)}
               placeholder="Hodan, Verified, Client Copy"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Description
+            </label>
             <input
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Brief notes about this archived document"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             />
           </div>
         </div>
@@ -414,9 +428,9 @@ export function UploadPanel({
           <button
             type="submit"
             disabled={uploading || isWriteBlocked || selectedFiles.length === 0}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] text-white text-sm font-semibold rounded-lg hover:bg-[#132844] disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] disabled:opacity-50 cursor-pointer"
           >
-            <UploadCloud className="w-4 h-4 text-[#C59B38]" />
+            <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
             <span>{uploading ? `Uploading (${progress}%)...` : 'Upload & Store Files'}</span>
           </button>
         </div>

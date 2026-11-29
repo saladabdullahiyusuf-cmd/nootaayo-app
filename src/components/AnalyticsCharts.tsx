@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatCurrency } from '../lib/format';
+import { useTheme } from '../lib/theme';
 
 export interface MonthlyMetricPoint {
   key: string;
@@ -13,8 +14,15 @@ export interface MonthlyMetricPoint {
 }
 
 export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
+  const { isDark } = useTheme();
   const [hoveredGrowthIdx, setHoveredGrowthIdx] = useState<number | null>(null);
   const [hoveredRevIdx, setHoveredRevIdx] = useState<number | null>(null);
+
+  const gridStroke = isDark ? '#1E293B' : '#E2E8F0';
+  const lineStroke = isDark ? '#C59B38' : '#0B192C';
+  const dotFill = isDark ? '#C59B38' : '#0B192C';
+  const dotStroke = isDark ? '#0F1C2E' : '#FFFFFF';
+  const barHoverFill = isDark ? '#E2E8F0' : '#0B192C';
 
   const maxCust = Math.max(1, ...series.map((s) => s.cumulativeCustomers));
   const maxRev = Math.max(10000, ...series.map((s) => s.revenueCents));
@@ -49,19 +57,21 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* User Growth Chart */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6">
+      <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6">
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
-            <h3 className="text-base font-semibold text-[#0B192C]">Customer Office Growth</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <h3 className="text-base font-semibold text-[#0B192C] dark:text-slate-100">
+              Customer Office Growth
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               6-month cumulative Nootaayo office onboarding trend
             </p>
           </div>
           <div className="text-right">
-            <div className="text-xl font-bold text-[#0B192C] font-mono tabular-nums">
+            <div className="text-xl font-bold text-[#0B192C] dark:text-slate-100 font-mono tabular-nums">
               {latestCustomers}
             </div>
-            <div className="text-xs text-emerald-700 font-medium tabular-nums">
+            <div className="text-xs text-emerald-700 dark:text-emerald-400 font-medium tabular-nums">
               +{newThisMonth} this month
             </div>
           </div>
@@ -76,8 +86,8 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
           >
             <defs>
               <linearGradient id="growthFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#0B192C" stopOpacity="0.16" />
-                <stop offset="100%" stopColor="#0B192C" stopOpacity="0.01" />
+                <stop offset="0%" stopColor={lineStroke} stopOpacity={isDark ? '0.25' : '0.16'} />
+                <stop offset="100%" stopColor={lineStroke} stopOpacity="0.01" />
               </linearGradient>
             </defs>
 
@@ -91,14 +101,14 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
                     y1={y}
                     x2={chartW - padR}
                     y2={y}
-                    stroke="#E2E8F0"
+                    stroke={gridStroke}
                     strokeDasharray="3 3"
                   />
                   <text
                     x={padL - 8}
                     y={y + 4}
                     textAnchor="end"
-                    className="fill-slate-400 text-[10px] font-mono tabular-nums"
+                    className="fill-slate-400 dark:fill-slate-500 text-[10px] font-mono tabular-nums"
                   >
                     {val}
                   </text>
@@ -111,7 +121,7 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
               <path
                 d={linePath}
                 fill="none"
-                stroke="#0B192C"
+                stroke={lineStroke}
                 strokeWidth="2.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -129,15 +139,15 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
                   cx={pt.x}
                   cy={pt.y}
                   r={hoveredGrowthIdx === idx ? 6 : 4}
-                  fill={hoveredGrowthIdx === idx ? '#C59B38' : '#0B192C'}
-                  stroke="#FFFFFF"
+                  fill={hoveredGrowthIdx === idx ? '#C59B38' : dotFill}
+                  stroke={dotStroke}
                   strokeWidth="2"
                 />
                 <text
                   x={pt.x}
                   y={chartH - 6}
                   textAnchor="middle"
-                  className="fill-slate-500 text-[10px] font-medium"
+                  className="fill-slate-500 dark:fill-slate-400 text-[10px] font-medium"
                 >
                   {pt.label}
                 </text>
@@ -146,8 +156,8 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
           </svg>
 
           {hoveredGrowthIdx !== null && growthPoints[hoveredGrowthIdx] && (
-            <div className="mt-2 flex items-center justify-between text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-              <span className="font-medium text-[#0B192C]">
+            <div className="mt-2 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#0B1524] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2">
+              <span className="font-medium text-[#0B192C] dark:text-slate-100">
                 {growthPoints[hoveredGrowthIdx].label}
               </span>
               <span className="font-mono tabular-nums">
@@ -160,19 +170,23 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
       </div>
 
       {/* Monthly Revenue Tracking Chart */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6">
+      <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6">
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
-            <h3 className="text-base font-semibold text-[#0B192C]">Monthly Revenue Tracking</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <h3 className="text-base font-semibold text-[#0B192C] dark:text-slate-100">
+              Monthly Revenue Tracking
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Confirmed subscription payments across the last 6 months
             </p>
           </div>
           <div className="text-right">
-            <div className="text-xl font-bold text-[#0B192C] font-mono tabular-nums">
+            <div className="text-xl font-bold text-[#0B192C] dark:text-slate-100 font-mono tabular-nums">
               {formatCurrency(total6MoRevenue)}
             </div>
-            <div className="text-xs text-slate-500 tabular-nums">6-month total</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              6-month total
+            </div>
           </div>
         </div>
 
@@ -193,14 +207,14 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
                     y1={y}
                     x2={chartW - padR}
                     y2={y}
-                    stroke="#E2E8F0"
+                    stroke={gridStroke}
                     strokeDasharray="3 3"
                   />
                   <text
                     x={padL - 8}
                     y={y + 4}
                     textAnchor="end"
-                    className="fill-slate-400 text-[10px] font-mono tabular-nums"
+                    className="fill-slate-400 dark:fill-slate-500 text-[10px] font-mono tabular-nums"
                   >
                     ${val}
                   </text>
@@ -228,13 +242,13 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
                     width={barW}
                     height={barH}
                     rx={4}
-                    fill={isHovered ? '#0B192C' : '#C59B38'}
+                    fill={isHovered ? barHoverFill : '#C59B38'}
                   />
                   <text
                     x={x + barW / 2}
                     y={chartH - 6}
                     textAnchor="middle"
-                    className="fill-slate-500 text-[10px] font-medium"
+                    className="fill-slate-500 dark:fill-slate-400 text-[10px] font-medium"
                   >
                     {pt.label}
                   </text>
@@ -244,8 +258,10 @@ export function AnalyticsCharts({ series }: { series: MonthlyMetricPoint[] }) {
           </svg>
 
           {hoveredRevIdx !== null && series[hoveredRevIdx] && (
-            <div className="mt-2 flex items-center justify-between text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-              <span className="font-medium text-[#0B192C]">{series[hoveredRevIdx].label}</span>
+            <div className="mt-2 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#0B1524] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2">
+              <span className="font-medium text-[#0B192C] dark:text-slate-100">
+                {series[hoveredRevIdx].label}
+              </span>
               <span className="font-mono tabular-nums">
                 Revenue: {formatCurrency(series[hoveredRevIdx].revenueCents)} · Payments:{' '}
                 {series[hoveredRevIdx].confirmedPayments}
