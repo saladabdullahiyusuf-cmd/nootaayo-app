@@ -1,0 +1,6 @@
+{
+  "name": "NOOTAAYO — Cloud Document Storage & Management",
+  "description": "Multi-tenant cloud document storage and archive management SaaS platform for Nootaayo offices with Super Admin subscription, billing, and storage governance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

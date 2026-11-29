@@ -1,0 +1,2096 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Archive,
+  Bell,
+  CheckCircle2,
+  CircleDashed,
+  Clock,
+  Copy,
+  CreditCard,
+  Download,
+  Eye,
+  File,
+  FileSpreadsheet,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  HardDrive,
+  Image as ImageIcon,
+  LayoutDashboard,
+  LayoutGrid,
+  List,
+  LogOut,
+  Menu,
+  Plus,
+  RotateCcw,
+  Search,
+  Settings,
+  Star,
+  Trash2,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+import { TRANSLATIONS } from '../i18n/translations';
+import { apiFetch, getAuthToken } from '../lib/api';
+import { formatBytes, formatCurrency, formatDate, formatDateTime } from '../lib/format';
+import type {
+  AuthSessionData,
+  CategoryItem,
+  DocumentItem,
+  DocumentStatus,
+  FolderItem,
+  LanguageCode,
+  NotificationItem,
+  PaymentRecord,
+  Subscription,
+} from '../types/nootaayo';
+import { DocumentPreviewModal } from './DocumentPreviewModal';
+import { AccountStatusLabel, DocumentStatusLabel } from './StatusBadge';
+import { StorageTrendWidget } from './StorageTrendWidget';
+import { UploadPanel } from './UploadPanel';
+
+type CustomerNav =
+  | 'dashboard'
+  | 'documents'
+  | 'upload'
+  | 'not_started'
+  | 'in_progress'
+  | 'completed'
+  | 'folders'
+  | 'search'
+  | 'recent'
+  | 'favorites'
+  | 'trash'
+  | 'storage'
+  | 'subscription'
+  | 'settings';
+
+interface DashboardPayload {
+  counts: {
+    totalActive: number;
+    notStarted: number;
+    inProgress: number;
+    completed: number;
+    archived: number;
+    trashed: number;
+    favorites: number;
+    folders: number;
+  };
+  storage: {
+    usedBytes: number;
+    limitBytes: number;
+    availableBytes: number;
+    usagePercent: number;
+    alertLevel: 'normal' | 'warning_80' | 'critical_90' | 'full_100';
+    documentCount: number;
+  };
+  recentDocuments: DocumentItem[];
+  notifications: NotificationItem[];
+  categories: CategoryItem[];
+  folders: FolderItem[];
+  subscription: Subscription | null;
+  isWriteBlocked: boolean;
+  blockReason: string | null;
+}
+
+interface StorageBreakdown {
+  usedBytes: number;
+  limitBytes: number;
+  availableBytes: number;
+  usagePercent: number;
+  documentCount: number;
+  byType: Array<{ extension: string; bytes: number; count: number }>;
+  byCategory: Array<{ category: string; bytes: number; count: number }>;
+}
+
+function FileTypeIcon({ extension }: { extension: string }) {
+  const ext = extension.toLowerCase();
+  if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+    return <ImageIcon className="w-4 h-4 text-amber-700 shrink-0" />;
+  }
+  if (['xlsx', 'xls', 'csv'].includes(ext)) {
+    return <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />;
+  }
+  if (ext === 'pdf') {
+    return <FileText className="w-4 h-4 text-red-700 shrink-0" />;
+  }
+  return <File className="w-4 h-4 text-[#0B192C] shrink-0" />;
+}
+
+export function CustomerDashboard({
+  session,
+  onLogout,
+  onRefreshSession,
+}: {
+  session: AuthSessionData;
+  onLogout: () => void;
+  onRefreshSession: () => Promise<void>;
+}) {
+  const [lang, setLang] = useState<LanguageCode>(session.profile.language || 'en');
+  const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
+
+  const [nav, setNav] = useState<CustomerNav>('dashboard');
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const [dash, setDash] = useState<DashboardPayload | null>(null);
+  const [docs, setDocs] = useState<DocumentItem[]>([]);
+  const [pagination, setPagination] = useState({ page: 1, pageSize: 24, total: 0, totalPages: 1 });
+  const [folders, setFolders] = useState<FolderItem[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [storageDetail, setStorageDetail] = useState<StorageBreakdown | null>(null);
+  const [subInfo, setSubInfo] = useState<{
+    currentSubscription: Subscription | null;
+    payments: PaymentRecord[];
+  } | null>(null);
+
+  // Filters & view state
+  const [viewLayout, setViewLayout] = useState<'list' | 'grid'>('list');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | DocumentStatus>('all');
+  const [selectedFolderId, setSelectedFolderId] = useState<number | null>(null);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+  const [extensionFilter, setExtensionFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [sortBy, setSortBy] = useState<'createdAt' | 'updatedAt' | 'name' | 'sizeBytes'>('createdAt');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [page, setPage] = useState(1);
+
+  const [selectedDocIds, setSelectedDocIds] = useState<number[]>([]);
+  const [previewDocId, setPreviewDocId] = useState<number | null>(null);
+  const [showMoveModal, setShowMoveModal] = useState<number[] | null>(null);
+  const [moveTargetFolderId, setMoveTargetFolderId] = useState<string>('');
+
+  // Folder & Category management state
+  const [folderSearch, setFolderSearch] = useState('');
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderParentId, setNewFolderParentId] = useState('');
+  const [renamingFolder, setRenamingFolder] = useState<FolderItem | null>(null);
+  const [renameFolderValue, setRenameFolderValue] = useState('');
+  const [newCategoryName, setNewCategoryName] = useState('');
+
+  // Settings form
+  const [profileForm, setProfileForm] = useState({
+    fullName: session.profile.fullName,
+    phone: session.profile.phone,
+    officeName: session.tenant?.officeName || '',
+    officeAddress: session.tenant?.officeAddress || '',
+    language: session.profile.language || 'en',
+  });
+  const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '' });
+
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+
+  const notify = useCallback((type: 'success' | 'error', text: string) => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 4000);
+  }, []);
+
+  const loadDashboard = useCallback(async () => {
+    const data = await apiFetch<DashboardPayload>('/api/tenant/dashboard');
+    setDash(data);
+    setFolders(data.folders);
+    setCategories(data.categories);
+  }, []);
+
+  const loadDocuments = useCallback(async () => {
+    setLoadingDocs(true);
+    try {
+      const params = new URLSearchParams();
+      if (searchQuery.trim()) params.set('q', searchQuery.trim());
+
+      let effectiveView = 'active';
+      let effectiveStatus: string = statusFilter;
+
+      if (nav === 'not_started') effectiveStatus = 'not_started';
+      else if (nav === 'in_progress') effectiveStatus = 'in_progress';
+      else if (nav === 'completed') effectiveStatus = 'completed';
+      else if (nav === 'favorites') effectiveView = 'favorites';
+      else if (nav === 'trash') effectiveView = 'trashed';
+      else if (nav === 'search') {
+        // search tab can toggle archived or active via status/archived
+      }
+
+      if (effectiveStatus !== 'all') params.set('status', effectiveStatus);
+      params.set('view', effectiveView);
+      if (selectedFolderId !== null) params.set('folderId', String(selectedFolderId));
+      if (selectedCategoryId !== null) params.set('categoryId', String(selectedCategoryId));
+      if (extensionFilter) params.set('extension', extensionFilter);
+      if (dateFrom) params.set('dateFrom', dateFrom);
+      if (dateTo) params.set('dateTo', dateTo);
+      params.set('sortBy', nav === 'recent' ? 'updatedAt' : sortBy);
+      params.set('sortOrder', nav === 'recent' ? 'desc' : sortOrder);
+      params.set('page', String(page));
+      params.set('pageSize', '24');
+
+      const data = await apiFetch<{
+        documents: DocumentItem[];
+        pagination: { page: number; pageSize: number; total: number; totalPages: number };
+      }>(`/api/tenant/documents?${params.toString()}`);
+
+      setDocs(data.documents);
+      setPagination(data.pagination);
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Failed to load documents.');
+    } finally {
+      setLoadingDocs(false);
+    }
+  }, [
+    nav,
+    searchQuery,
+    statusFilter,
+    selectedFolderId,
+    selectedCategoryId,
+    extensionFilter,
+    dateFrom,
+    dateTo,
+    sortBy,
+    sortOrder,
+    page,
+    notify,
+  ]);
+
+  const [showArchivedInSearch, setShowArchivedInSearch] = useState(false);
+
+  const loadArchivedForSearch = useCallback(async () => {
+    setLoadingDocs(true);
+    try {
+      const params = new URLSearchParams({ view: 'archived', page: String(page), pageSize: '24' });
+      if (searchQuery.trim()) params.set('q', searchQuery.trim());
+      const data = await apiFetch<{
+        documents: DocumentItem[];
+        pagination: { page: number; pageSize: number; total: number; totalPages: number };
+      }>(`/api/tenant/documents?${params.toString()}`);
+      setDocs(data.documents);
+      setPagination(data.pagination);
+    } finally {
+      setLoadingDocs(false);
+    }
+  }, [page, searchQuery]);
+
+  useEffect(() => {
+    loadDashboard().catch(() => {});
+  }, [loadDashboard]);
+
+  useEffect(() => {
+    if (nav === 'search' && showArchivedInSearch) {
+      loadArchivedForSearch();
+    } else if (
+      ['documents', 'not_started', 'in_progress', 'completed', 'search', 'recent', 'favorites', 'trash'].includes(
+        nav,
+      )
+    ) {
+      loadDocuments();
+    } else if (nav === 'storage') {
+      apiFetch<StorageBreakdown>('/api/tenant/storage').then(setStorageDetail).catch(() => {});
+    } else if (nav === 'subscription') {
+      apiFetch<{ currentSubscription: Subscription | null; payments: PaymentRecord[] }>(
+        '/api/tenant/subscription',
+      )
+        .then(setSubInfo)
+        .catch(() => {});
+    } else if (nav === 'folders') {
+      apiFetch<{ folders: FolderItem[] }>(
+        `/api/tenant/folders?q=${encodeURIComponent(folderSearch)}`,
+      )
+        .then((d) => setFolders(d.folders))
+        .catch(() => {});
+      apiFetch<{ categories: CategoryItem[] }>('/api/tenant/categories')
+        .then((d) => setCategories(d.categories))
+        .catch(() => {});
+    }
+  }, [nav, showArchivedInSearch, folderSearch, loadDocuments, loadArchivedForSearch]);
+
+  const refreshWorkspace = useCallback(async () => {
+    await loadDashboard();
+    if (nav === 'search' && showArchivedInSearch) await loadArchivedForSearch();
+    else await loadDocuments();
+    await onRefreshSession();
+  }, [loadDashboard, loadDocuments, loadArchivedForSearch, nav, showArchivedInSearch, onRefreshSession]);
+
+  function toggleSelectDoc(id: number) {
+    setSelectedDocIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  async function handleBatchAction(action: string, value?: string | number | null) {
+    if (selectedDocIds.length === 0) return;
+    try {
+      await apiFetch('/api/tenant/documents/batch', {
+        method: 'POST',
+        body: JSON.stringify({ documentIds: selectedDocIds, action, value }),
+      });
+      setSelectedDocIds([]);
+      notify('success', 'Batch update applied.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Batch operation failed.');
+    }
+  }
+
+  async function handleDownloadZip(ids: number[]) {
+    try {
+      const token = getAuthToken();
+      const res = await fetch('/api/tenant/documents/download-zip', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ documentIds: ids }),
+      });
+      if (!res.ok) {
+        const err = (await res.json()) as { error?: string };
+        throw new Error(err.error || 'ZIP download failed');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `NOOTAAYO_archive_${Date.now()}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Failed to download ZIP.');
+    }
+  }
+
+  async function handleQuickStatus(docId: number, status: DocumentStatus) {
+    try {
+      await apiFetch(`/api/tenant/documents/${docId}/status`, {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      });
+      notify('success', 'Document status updated.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Status update failed.');
+    }
+  }
+
+  async function handleCopyDoc(docId: number) {
+    try {
+      await apiFetch(`/api/tenant/documents/${docId}/copy`, { method: 'POST' });
+      notify('success', 'Document copied in your private vault.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Copy failed.');
+    }
+  }
+
+  async function handleToggleFav(docId: number) {
+    try {
+      await apiFetch(`/api/tenant/documents/${docId}/favorite`, { method: 'POST' });
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Favorite failed.');
+    }
+  }
+
+  async function handleTrashDoc(docId: number, trashed: boolean) {
+    try {
+      await apiFetch(`/api/tenant/documents/${docId}/trash`, {
+        method: 'POST',
+        body: JSON.stringify({ trashed }),
+      });
+      notify('success', trashed ? 'Moved to Trash.' : 'Restored from Trash.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Trash update failed.');
+    }
+  }
+
+  async function handlePermanentDelete(docId: number) {
+    try {
+      await apiFetch(`/api/tenant/documents/${docId}`, { method: 'DELETE' });
+      notify('success', 'Document permanently deleted and storage reclaimed.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Delete failed.');
+    }
+  }
+
+  async function handleCreateFolder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newFolderName.trim()) return;
+    try {
+      await apiFetch('/api/tenant/folders', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newFolderName.trim(),
+          parentId: newFolderParentId ? Number(newFolderParentId) : null,
+        }),
+      });
+      setNewFolderName('');
+      setNewFolderParentId('');
+      notify('success', 'Folder created.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Failed to create folder.');
+    }
+  }
+
+  async function handleRenameFolder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renamingFolder || !renameFolderValue.trim()) return;
+    try {
+      await apiFetch(`/api/tenant/folders/${renamingFolder.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: renameFolderValue.trim() }),
+      });
+      setRenamingFolder(null);
+      notify('success', 'Folder renamed.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Rename failed.');
+    }
+  }
+
+  async function handleDeleteEmptyFolder(folderId: number) {
+    try {
+      await apiFetch(`/api/tenant/folders/${folderId}`, { method: 'DELETE' });
+      notify('success', 'Empty folder deleted.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Folder could not be deleted.');
+    }
+  }
+
+  async function handleCreateCategory(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newCategoryName.trim()) return;
+    try {
+      await apiFetch('/api/tenant/categories', {
+        method: 'POST',
+        body: JSON.stringify({ name: newCategoryName.trim() }),
+      });
+      setNewCategoryName('');
+      notify('success', 'Category added.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Category creation failed.');
+    }
+  }
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify(profileForm),
+      });
+      setLang(profileForm.language as LanguageCode);
+      notify('success', 'Office profile & language preferences saved.');
+      await onRefreshSession();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Failed to save settings.');
+    }
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify(pwdForm),
+      });
+      setPwdForm({ currentPassword: '', newPassword: '' });
+      notify('success', 'Password updated.');
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Failed to update password.');
+    }
+  }
+
+  const navItems: Array<{
+    id: CustomerNav;
+    label: string;
+    icon: typeof LayoutDashboard;
+    count?: number;
+  }> = [
+    { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
+    { id: 'documents', label: t.nav.myDocuments, icon: FileText, count: dash?.counts.totalActive },
+    { id: 'upload', label: t.nav.uploadDocuments, icon: UploadCloud },
+    { id: 'not_started', label: t.nav.notStarted, icon: CircleDashed, count: dash?.counts.notStarted },
+    { id: 'in_progress', label: t.nav.inProgress, icon: Clock, count: dash?.counts.inProgress },
+    { id: 'completed', label: t.nav.completed, icon: CheckCircle2, count: dash?.counts.completed },
+    { id: 'folders', label: t.nav.foldersCategories, icon: FolderOpen },
+    { id: 'search', label: t.nav.searchArchive, icon: Search },
+    { id: 'recent', label: t.nav.recentDocuments, icon: Clock },
+    { id: 'favorites', label: t.nav.favorites, icon: Star, count: dash?.counts.favorites },
+    { id: 'trash', label: t.nav.trash, icon: Trash2, count: dash?.counts.trashed },
+    { id: 'storage', label: t.nav.storageUsage, icon: HardDrive },
+    { id: 'subscription', label: t.nav.subscription, icon: CreditCard },
+    { id: 'settings', label: t.nav.settings, icon: Settings },
+  ];
+
+  const storagePct = dash?.storage.usagePercent ?? 0;
+  const isDocumentListView = [
+    'documents',
+    'not_started',
+    'in_progress',
+    'completed',
+    'search',
+    'recent',
+    'favorites',
+    'trash',
+  ].includes(nav);
+
+  return (
+    <div dir={t.dir} className="min-h-screen flex bg-[#F4F6F9] text-[#0B192C]">
+      {/* Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0B192C] text-white flex flex-col transition-transform lg:static lg:translate-x-0 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[#C59B38] text-[#0B192C] flex items-center justify-center font-bold font-display shrink-0">
+              N
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold tracking-tight font-display">NOOTAAYO</div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {session.tenant?.officeName || t.labels.officeWorkspace}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="lg:hidden text-slate-300 hover:text-white cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="px-4 pt-4 pb-2">
+          <button
+            type="button"
+            onClick={() => {
+              setNav('upload');
+              setMobileOpen(false);
+            }}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#C59B38] text-[#0B192C] text-xs font-bold rounded-lg hover:bg-[#d5aa44] transition-colors cursor-pointer"
+          >
+            <UploadCloud className="w-4 h-4" />
+            <span>{t.actions.uploadFiles}</span>
+          </button>
+        </div>
+
+        <nav className="flex-1 px-3 py-2 space-y-0.5 overflow-y-auto">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = nav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setNav(item.id);
+                  setPage(1);
+                  setSelectedDocIds([]);
+                  setMobileOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-white/12 text-white'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#C59B38]' : ''}`} />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.count !== undefined && (
+                  <span className="font-mono tabular-nums text-[11px] text-slate-400">
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Storage Usage Indicator in Sidebar */}
+        {dash && (
+          <div className="px-4 py-3 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => setNav('storage')}
+              className="w-full text-left cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1.5">
+                <span>{t.nav.storageUsage}</span>
+                <span className="font-mono tabular-nums">{storagePct}%</span>
+              </div>
+              <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className={`h-full ${
+                    storagePct >= 100
+                      ? 'bg-red-500'
+                      : storagePct >= 80
+                        ? 'bg-amber-400'
+                        : 'bg-[#C59B38]'
+                  }`}
+                  style={{ width: `${Math.min(100, storagePct)}%` }}
+                />
+              </div>
+              <div className="mt-1.5 text-[11px] font-mono tabular-nums text-slate-400">
+                {formatBytes(dash.storage.usedBytes)} / {formatBytes(dash.storage.limitBytes)}
+              </div>
+            </button>
+          </div>
+        )}
+
+        <div className="px-4 py-3 border-t border-white/10">
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full flex items-center gap-2 text-xs text-slate-300 hover:text-white cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>{t.nav.signOut}</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-3 flex-1 max-w-2xl min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700 cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                  if (!isDocumentListView && e.target.value.trim()) {
+                    setNav('search');
+                  }
+                }}
+                placeholder={t.actions.searchPlaceholder}
+                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#0B192C]"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value as LanguageCode)}
+              aria-label="Language"
+              className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white text-[#0B192C] cursor-pointer"
+            >
+              <option value="en">EN</option>
+              <option value="so">SO</option>
+              <option value="ar">AR</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setNav('upload')}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg hover:bg-[#132844] cursor-pointer whitespace-nowrap"
+            >
+              <UploadCloud className="w-4 h-4 text-[#C59B38]" />
+              <span className="hidden sm:inline">{t.actions.uploadFiles}</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Billing / Account Restriction Notification Banner */}
+        {dash?.isWriteBlocked && (
+          <div className="bg-red-50 border-b border-red-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs text-red-900">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>
+                <strong>{t.labels.paymentRequired}:</strong> {dash.blockReason} Existing documents
+                remain safely preserved.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNav('subscription')}
+              className="text-xs font-semibold text-red-900 underline cursor-pointer"
+            >
+              View Billing Status
+            </button>
+          </div>
+        )}
+
+        {/* Storage 80% / 90% / 100% Warning Banner */}
+        {dash && dash.storage.alertLevel !== 'normal' && (
+          <div
+            className={`border-b px-6 py-2.5 flex items-center justify-between text-xs ${
+              dash.storage.alertLevel === 'full_100'
+                ? 'bg-red-50 border-red-200 text-red-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            <span>
+              <strong>
+                {dash.storage.alertLevel === 'full_100'
+                  ? 'Storage Full (100%):'
+                  : dash.storage.alertLevel === 'critical_90'
+                    ? 'Storage Critical (90%+):'
+                    : 'Storage Warning (80%+):'}
+              </strong>{' '}
+              Your office is using {formatBytes(dash.storage.usedBytes)} of{' '}
+              {formatBytes(dash.storage.limitBytes)} ({dash.storage.usagePercent}%).
+            </span>
+            <button
+              type="button"
+              onClick={() => setNav('storage')}
+              className="font-semibold underline cursor-pointer"
+            >
+              Manage Storage
+            </button>
+          </div>
+        )}
+
+        {toast && (
+          <div className="px-6 pt-4">
+            <div
+              className={`px-4 py-3 rounded-lg border text-xs font-medium flex items-center justify-between ${
+                toast.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-800'
+              }`}
+            >
+              <span>{toast.text}</span>
+              <button type="button" onClick={() => setToast(null)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <main className="flex-1 p-5 sm:p-6 space-y-6 overflow-y-auto">
+          {/* 1. DASHBOARD OVERVIEW */}
+          {nav === 'dashboard' && dash && (
+            <div className="space-y-6">
+              <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-xl font-bold text-[#0B192C]">
+                    {session.tenant?.officeName}
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {session.tenant?.officeAddress || t.labels.officeWorkspace} ·{' '}
+                    {dash.subscription?.planName || 'Active Plan'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setNav('upload')}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] text-white text-sm font-semibold rounded-lg hover:bg-[#132844] cursor-pointer"
+                  >
+                    <UploadCloud className="w-4 h-4 text-[#C59B38]" />
+                    <span>{t.actions.uploadFiles}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNav('folders')}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 border border-slate-300 text-xs font-semibold text-[#0B192C] rounded-lg hover:bg-slate-50 cursor-pointer"
+                  >
+                    <FolderPlus className="w-4 h-4" />
+                    <span>{t.actions.newFolder}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Status & Storage Summary Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                <button
+                  type="button"
+                  onClick={() => setNav('documents')}
+                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer"
+                >
+                  <div className="text-xs text-slate-500">{t.labels.totalDocuments}</div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#0B192C]">
+                    {dash.counts.totalActive}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNav('not_started')}
+                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer"
+                >
+                  <div className="text-xs text-slate-500">{t.statuses.not_started}</div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-700">
+                    {dash.counts.notStarted}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNav('in_progress')}
+                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer"
+                >
+                  <div className="text-xs text-slate-500">{t.statuses.in_progress}</div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-amber-700">
+                    {dash.counts.inProgress}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNav('completed')}
+                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer"
+                >
+                  <div className="text-xs text-slate-500">{t.statuses.completed}</div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-700">
+                    {dash.counts.completed}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNav('storage')}
+                  className="bg-white border border-slate-200 rounded-xl p-4 text-left hover:border-[#0B192C] transition-colors cursor-pointer col-span-2 lg:col-span-1"
+                >
+                  <div className="text-xs text-slate-500">{t.labels.storageUsed}</div>
+                  <div className="mt-1.5 text-lg font-bold font-mono tabular-nums text-[#0B192C]">
+                    {formatBytes(dash.storage.usedBytes)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                    of {formatBytes(dash.storage.limitBytes)} ({dash.storage.usagePercent}%)
+                  </div>
+                </button>
+              </div>
+
+              {/* Quick Folder Strip + Recent Documents */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-[#0B192C]">
+                      {t.nav.recentDocuments}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setNav('documents')}
+                      className="text-xs font-medium text-[#0B192C] hover:underline cursor-pointer"
+                    >
+                      View All
+                    </button>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {dash.recentDocuments.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDocId(doc.id)}
+                          className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+                        >
+                          <FileTypeIcon extension={doc.extension} />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[#0B192C] truncate">
+                              {doc.name}
+                            </div>
+                            <div className="text-xs text-slate-500">
+                              {doc.categoryName} · {doc.extension.toUpperCase()} ·{' '}
+                              <span className="font-mono tabular-nums">
+                                {formatBytes(doc.sizeBytes)}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <DocumentStatusLabel
+                            status={doc.status}
+                            label={t.statuses[doc.status]}
+                          />
+                          <a
+                            href={doc.downloadUrl}
+                            className="p-1.5 border border-slate-200 rounded-md hover:bg-slate-100 text-slate-700"
+                            title={t.actions.download}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      </div>
+                    ))}
+                    {dash.recentDocuments.length === 0 && (
+                      <div className="p-8 text-center text-sm text-slate-500">
+                        Your office vault is ready. Upload your first document to begin.
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-4 space-y-4">
+                  <div className="bg-white border border-slate-200 rounded-xl p-5">
+                    <div className="flex items-center justify-between mb-3">
+                      <h2 className="text-sm font-semibold text-[#0B192C]">Folders</h2>
+                      <button
+                        type="button"
+                        onClick={() => setNav('folders')}
+                        className="text-xs text-[#0B192C] hover:underline cursor-pointer"
+                      >
+                        Manage
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      {folders.slice(0, 6).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedFolderId(f.id);
+                            setNav('documents');
+                          }}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 hover:border-[#0B192C] flex items-center justify-between text-xs cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2 font-medium text-[#0B192C] truncate">
+                            <Folder className="w-4 h-4 text-[#C59B38] shrink-0" />
+                            <span className="truncate">{f.name}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {dash.notifications.length > 0 && (
+                    <div className="bg-white border border-slate-200 rounded-xl p-5">
+                      <div className="flex items-center justify-between mb-3">
+                        <h2 className="text-sm font-semibold text-[#0B192C] flex items-center gap-1.5">
+                          <Bell className="w-4 h-4 text-[#C59B38]" />
+                          <span>Office Notices</span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiFetch('/api/tenant/notifications/read', { method: 'POST' });
+                            await loadDashboard();
+                          }}
+                          className="text-[11px] text-slate-500 hover:text-[#0B192C] cursor-pointer"
+                        >
+                          Mark read
+                        </button>
+                      </div>
+                      <div className="space-y-2.5">
+                        {dash.notifications.slice(0, 4).map((n) => (
+                          <div key={n.id} className="text-xs border-b border-slate-100 pb-2 last:border-0">
+                            <div className="font-semibold text-[#0B192C]">{n.title}</div>
+                            <div className="text-slate-600 mt-0.5">{n.message}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Document Storage Consumption Trends Widget */}
+              <div className="mt-6">
+                <StorageTrendWidget
+                  endpoint="/api/tenant/storage/trends"
+                  title="Storage Consumption Trends"
+                  subtitle="Track historical storage consumption, file growth, and quota velocity across your office vault"
+                  onUploadClick={() => setNav('upload')}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* 3. DEDICATED UPLOAD VIEW */}
+          {nav === 'upload' && (
+            <UploadPanel
+              categories={categories}
+              folders={folders}
+              defaultFolderId={selectedFolderId}
+              availableBytes={dash?.storage.availableBytes ?? 0}
+              isWriteBlocked={dash?.isWriteBlocked ?? false}
+              blockReason={dash?.blockReason ?? null}
+              onUploaded={refreshWorkspace}
+            />
+          )}
+
+          {/* 2, 4, 5, 6, 8, 9, 10, 11. DOCUMENT MANAGER & FILTERED VIEWS */}
+          {isDocumentListView && (
+            <div className="space-y-4">
+              {/* Filter & Control Toolbar */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h1 className="text-base font-bold text-[#0B192C]">
+                      {navItems.find((n) => n.id === nav)?.label}
+                    </h1>
+                    {selectedFolderId !== null && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedFolderId(null)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-slate-100 rounded-md text-[#0B192C] cursor-pointer"
+                      >
+                        <span>
+                          Folder: {folders.find((f) => f.id === selectedFolderId)?.name || 'Selected'}
+                        </span>
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {nav === 'search' && (
+                      <button
+                        type="button"
+                        onClick={() => setShowArchivedInSearch(!showArchivedInSearch)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                          showArchivedInSearch
+                            ? 'bg-[#0B192C] text-white border-[#0B192C]'
+                            : 'bg-white text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>{showArchivedInSearch ? 'Showing Archived' : 'Archived Files'}</span>
+                      </button>
+                    )}
+
+                    <div className="flex items-center bg-slate-100 p-1 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setViewLayout('list')}
+                        className={`p-1.5 rounded cursor-pointer ${
+                          viewLayout === 'list' ? 'bg-white shadow-sm text-[#0B192C]' : 'text-slate-500'
+                        }`}
+                        title="List view"
+                      >
+                        <List className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewLayout('grid')}
+                        className={`p-1.5 rounded cursor-pointer ${
+                          viewLayout === 'grid' ? 'bg-white shadow-sm text-[#0B192C]' : 'text-slate-500'
+                        }`}
+                        title="Grid view"
+                      >
+                        <LayoutGrid className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Status segmented tabs + advanced filter controls */}
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                  {!['not_started', 'in_progress', 'completed', 'trash'].includes(nav) && (
+                    <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                      {(['all', 'not_started', 'in_progress', 'completed'] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => {
+                            setStatusFilter(st);
+                            setPage(1);
+                          }}
+                          className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                            statusFilter === st
+                              ? 'bg-white text-[#0B192C] shadow-sm'
+                              : 'text-slate-600 hover:text-[#0B192C]'
+                          }`}
+                        >
+                          {st === 'all' ? 'All' : t.statuses[st]}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <select
+                    value={selectedCategoryId ?? ''}
+                    onChange={(e) => {
+                      setSelectedCategoryId(e.target.value ? Number(e.target.value) : null);
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="">All Categories</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={selectedFolderId ?? ''}
+                    onChange={(e) => {
+                      setSelectedFolderId(e.target.value ? Number(e.target.value) : null);
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="">All Folders</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={extensionFilter}
+                    onChange={(e) => {
+                      setExtensionFilter(e.target.value);
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="">All File Types</option>
+                    <option value="pdf">PDF</option>
+                    <option value="docx">DOCX</option>
+                    <option value="doc">DOC</option>
+                    <option value="xlsx">XLSX</option>
+                    <option value="jpg">JPG</option>
+                    <option value="png">PNG</option>
+                  </select>
+
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    title="Uploaded from"
+                    className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-white"
+                  />
+                  <input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    title="Uploaded to"
+                    className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-white"
+                  />
+
+                  <select
+                    value={`${sortBy}:${sortOrder}`}
+                    onChange={(e) => {
+                      const [by, ord] = e.target.value.split(':');
+                      setSortBy(by as typeof sortBy);
+                      setSortOrder(ord as typeof sortOrder);
+                    }}
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white ml-auto"
+                  >
+                    <option value="createdAt:desc">Newest Uploaded</option>
+                    <option value="updatedAt:desc">Recently Modified</option>
+                    <option value="name:asc">Name (A–Z)</option>
+                    <option value="sizeBytes:desc">Largest First</option>
+                  </select>
+                </div>
+
+                {/* Multi-select Batch Bar */}
+                {selectedDocIds.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#0B192C] font-mono tabular-nums">
+                      {selectedDocIds.length} document(s) selected
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadZip(selectedDocIds)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white rounded-md font-medium cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#C59B38]" />
+                        <span>Download ZIP</span>
+                      </button>
+                      {nav !== 'trash' ? (
+                        <>
+                          <select
+                            defaultValue=""
+                            onChange={(e) => {
+                              if (e.target.value) handleBatchAction('status', e.target.value);
+                            }}
+                            className="px-2.5 py-1.5 border border-slate-300 rounded-md bg-white"
+                          >
+                            <option value="">Set Status...</option>
+                            <option value="not_started">Not Started</option>
+                            <option value="in_progress">In Progress</option>
+                            <option value="completed">Completed</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setShowMoveModal(selectedDocIds)}
+                            className="px-2.5 py-1.5 border border-slate-300 rounded-md cursor-pointer"
+                          >
+                            Move to Folder
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleBatchAction(showArchivedInSearch ? 'unarchive' : 'archive')
+                            }
+                            className="px-2.5 py-1.5 border border-slate-300 rounded-md cursor-pointer"
+                          >
+                            {showArchivedInSearch ? 'Unarchive' : 'Archive'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleBatchAction('trash')}
+                            className="px-2.5 py-1.5 border border-red-300 text-red-700 rounded-md cursor-pointer"
+                          >
+                            Move to Trash
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleBatchAction('restore')}
+                          className="px-2.5 py-1.5 border border-emerald-300 text-emerald-800 rounded-md cursor-pointer"
+                        >
+                          Restore Selected
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDocIds([])}
+                        className="px-2 py-1.5 text-slate-500 hover:text-[#0B192C] cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Documents List or Grid */}
+              {loadingDocs ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+                  Loading documents...
+                </div>
+              ) : docs.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-3">
+                  <FileText className="w-10 h-10 text-slate-300 mx-auto" />
+                  <div className="text-sm font-medium text-[#0B192C]">{t.labels.emptyVault}</div>
+                  {nav !== 'trash' && (
+                    <button
+                      type="button"
+                      onClick={() => setNav('upload')}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                    >
+                      <UploadCloud className="w-4 h-4 text-[#C59B38]" />
+                      <span>{t.actions.uploadFiles}</span>
+                    </button>
+                  )}
+                </div>
+              ) : viewLayout === 'list' ? (
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                          <th className="py-3 px-4 w-10">
+                            <input
+                              type="checkbox"
+                              checked={docs.length > 0 && selectedDocIds.length === docs.length}
+                              onChange={(e) =>
+                                setSelectedDocIds(e.target.checked ? docs.map((d) => d.id) : [])
+                              }
+                            />
+                          </th>
+                          <th className="py-3 px-3">Document</th>
+                          <th className="py-3 px-3">Category & Folder</th>
+                          <th className="py-3 px-3">Type / Size</th>
+                          <th className="py-3 px-3">Uploaded / Modified</th>
+                          <th className="py-3 px-3">Status</th>
+                          <th className="py-3 px-4 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-sm">
+                        {docs.map((doc) => (
+                          <tr key={doc.id} className="hover:bg-slate-50/80">
+                            <td className="py-3 px-4">
+                              <input
+                                type="checkbox"
+                                checked={selectedDocIds.includes(doc.id)}
+                                onChange={() => toggleSelectDoc(doc.id)}
+                              />
+                            </td>
+                            <td className="py-3 px-3 max-w-xs">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewDocId(doc.id)}
+                                className="flex items-center gap-2.5 text-left font-medium text-[#0B192C] hover:underline cursor-pointer"
+                              >
+                                <FileTypeIcon extension={doc.extension} />
+                                <span className="truncate">{doc.name}</span>
+                              </button>
+                              <div className="text-[11px] text-slate-500 font-mono truncate pl-6">
+                                {doc.referenceNumber ? `${doc.referenceNumber} · ` : ''}
+                                {doc.originalFilename}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 text-xs text-slate-600">
+                              <div className="font-medium text-[#0B192C]">{doc.categoryName}</div>
+                              <div className="text-slate-500">{doc.folderName}</div>
+                            </td>
+                            <td className="py-3 px-3 text-xs font-mono tabular-nums text-slate-600">
+                              {doc.extension.toUpperCase()} · {formatBytes(doc.sizeBytes)}
+                            </td>
+                            <td className="py-3 px-3 text-xs font-mono tabular-nums text-slate-500">
+                              <div>{formatDate(doc.createdAt)}</div>
+                              <div className="text-[11px]">{formatDate(doc.updatedAt)}</div>
+                            </td>
+                            <td className="py-3 px-3">
+                              <select
+                                value={doc.status}
+                                onChange={(e) =>
+                                  handleQuickStatus(doc.id, e.target.value as DocumentStatus)
+                                }
+                                className="px-2 py-1 text-xs border border-slate-200 rounded bg-white text-[#0B192C] cursor-pointer"
+                              >
+                                <option value="not_started">{t.statuses.not_started}</option>
+                                <option value="in_progress">{t.statuses.in_progress}</option>
+                                <option value="completed">{t.statuses.completed}</option>
+                              </select>
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewDocId(doc.id)}
+                                  className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                  title={t.actions.preview}
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <a
+                                  href={doc.downloadUrl}
+                                  className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 text-slate-700"
+                                  title={t.actions.download}
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleFav(doc.id)}
+                                  className={`p-1.5 border rounded cursor-pointer ${
+                                    doc.isFavorite
+                                      ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4]'
+                                      : 'border-slate-200 text-slate-500 hover:bg-slate-100'
+                                  }`}
+                                  title="Favorite"
+                                >
+                                  <Star className={`w-3.5 h-3.5 ${doc.isFavorite ? 'fill-current' : ''}`} />
+                                </button>
+                                {nav !== 'trash' ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyDoc(doc.id)}
+                                      className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 text-slate-600 cursor-pointer"
+                                      title="Copy file"
+                                    >
+                                      <Copy className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTrashDoc(doc.id, true)}
+                                      className="p-1.5 border border-slate-200 rounded hover:bg-red-50 text-red-600 cursor-pointer"
+                                      title="Move to Trash"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTrashDoc(doc.id, false)}
+                                      className="p-1.5 border border-emerald-200 rounded hover:bg-emerald-50 text-emerald-700 cursor-pointer"
+                                      title={t.actions.restore}
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePermanentDelete(doc.id)}
+                                      className="px-2 py-1 text-xs font-medium bg-red-600 text-white rounded cursor-pointer"
+                                    >
+                                      Delete Forever
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {docs.map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-3 hover:border-[#0B192C] transition-colors"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedDocIds.includes(doc.id)}
+                            onChange={() => toggleSelectDoc(doc.id)}
+                          />
+                          <DocumentStatusLabel
+                            status={doc.status}
+                            label={t.statuses[doc.status]}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDocId(doc.id)}
+                          className="mt-3 w-full text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 font-semibold text-sm text-[#0B192C]">
+                            <FileTypeIcon extension={doc.extension} />
+                            <span className="truncate">{doc.name}</span>
+                          </div>
+                          <div className="mt-1 text-xs text-slate-500 truncate">
+                            {doc.categoryName} · {doc.folderName}
+                          </div>
+                          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-400">
+                            {doc.extension.toUpperCase()} · {formatBytes(doc.sizeBytes)} ·{' '}
+                            {formatDate(doc.createdAt)}
+                          </div>
+                        </button>
+                      </div>
+
+                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDocId(doc.id)}
+                          className="text-xs font-medium text-[#0B192C] hover:underline cursor-pointer"
+                        >
+                          {t.actions.preview}
+                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={doc.downloadUrl}
+                            className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 text-slate-700"
+                            title={t.actions.download}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFav(doc.id)}
+                            className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 cursor-pointer"
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                doc.isFavorite ? 'fill-[#C59B38] text-[#C59B38]' : 'text-slate-500'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Pagination */}
+              {pagination.totalPages > 1 && (
+                <div className="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs">
+                  <span className="text-slate-500 font-mono tabular-nums">
+                    Page {pagination.page} of {pagination.totalPages} ({pagination.total} documents)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => p - 1)}
+                      className="px-3 py-1.5 border border-slate-200 rounded-md disabled:opacity-40 cursor-pointer"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page >= pagination.totalPages}
+                      onClick={() => setPage((p) => p + 1)}
+                      className="px-3 py-1.5 border border-slate-200 rounded-md disabled:opacity-40 cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 7. FOLDERS AND CATEGORIES */}
+          {nav === 'folders' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-base font-bold text-[#0B192C]">Office Folders</h2>
+                  <div className="relative w-56">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={folderSearch}
+                      onChange={(e) => setFolderSearch(e.target.value)}
+                      placeholder="Search folders..."
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <form onSubmit={handleCreateFolder} className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={newFolderName}
+                    onChange={(e) => setNewFolderName(e.target.value)}
+                    placeholder="New folder name..."
+                    className="flex-1 min-w-[180px] px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                  <select
+                    value={newFolderParentId}
+                    onChange={(e) => setNewFolderParentId(e.target.value)}
+                    className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="">Top Level</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        Inside: {f.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={dash?.isWriteBlocked}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5 text-[#C59B38]" />
+                    <span>Create</span>
+                  </button>
+                </form>
+
+                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+                  {folders.map((f) => {
+                    const parentName = f.parentId
+                      ? folders.find((p) => p.id === f.parentId)?.name
+                      : null;
+                    return (
+                      <div
+                        key={f.id}
+                        className="px-4 py-3 flex items-center justify-between gap-3 text-sm"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFolderId(f.id);
+                            setNav('documents');
+                          }}
+                          className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
+                        >
+                          <Folder className="w-4 h-4 text-[#C59B38] shrink-0" />
+                          <div className="min-w-0">
+                            <div className="font-medium text-[#0B192C] truncate">{f.name}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {parentName ? `Inside ${parentName} · ` : ''}
+                              <span className="font-mono tabular-nums">
+                                {f.documentCount ?? 0} docs
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenamingFolder(f);
+                              setRenameFolderValue(f.name);
+                            }}
+                            className="px-2.5 py-1 text-xs border border-slate-200 rounded hover:bg-slate-100 cursor-pointer"
+                          >
+                            Rename
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEmptyFolder(f.id)}
+                            className="px-2.5 py-1 text-xs border border-red-200 text-red-700 rounded hover:bg-red-50 cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+                <div>
+                  <h2 className="text-base font-bold text-[#0B192C]">Nootaayo Categories</h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Default Nootaayo classifications plus custom categories for your office.
+                  </p>
+                </div>
+
+                <form onSubmit={handleCreateCategory} className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    placeholder="Add custom category..."
+                    className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                  <button
+                    type="submit"
+                    disabled={dash?.isWriteBlocked}
+                    className="inline-flex items-center gap-1 px-3.5 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add</span>
+                  </button>
+                </form>
+
+                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+                  {categories.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategoryId(c.id);
+                        setNav('documents');
+                      }}
+                      className="w-full px-4 py-2.5 flex items-center justify-between text-xs hover:bg-slate-50 cursor-pointer"
+                    >
+                      <span className="font-medium text-[#0B192C]">{c.name}</span>
+                      <span className="font-mono tabular-nums text-slate-500">
+                        {c.documentCount ?? 0} docs
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 12. STORAGE USAGE */}
+          {nav === 'storage' && storageDetail && (
+            <div className="space-y-6">
+              <div className="bg-white border border-slate-200 rounded-xl p-6">
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-[#0B192C]">Cloud Storage Allocation</h2>
+                    <p className="text-xs text-slate-500">
+                      Private tenant storage utilization across all active and trashed documents
+                    </p>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <div className="text-xl font-bold text-[#0B192C]">
+                      {storageDetail.usagePercent}% Used
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {formatBytes(storageDetail.availableBytes)} available
+                    </div>
+                  </div>
+                </div>
+
+                <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full ${
+                      storageDetail.usagePercent >= 100
+                        ? 'bg-red-600'
+                        : storageDetail.usagePercent >= 80
+                          ? 'bg-amber-500'
+                          : 'bg-[#0B192C]'
+                    }`}
+                    style={{ width: `${Math.min(100, storageDetail.usagePercent)}%` }}
+                  />
+                </div>
+
+                <div className="mt-4 grid grid-cols-3 gap-4 text-xs">
+                  <div>
+                    <div className="text-slate-500">Total Capacity</div>
+                    <div className="font-mono font-semibold text-sm tabular-nums">
+                      {formatBytes(storageDetail.limitBytes)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Used Storage</div>
+                    <div className="font-mono font-semibold text-sm tabular-nums">
+                      {formatBytes(storageDetail.usedBytes)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Stored Files</div>
+                    <div className="font-mono font-semibold text-sm tabular-nums">
+                      {storageDetail.documentCount}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Document Storage Consumption Trends Recharts Widget */}
+              <StorageTrendWidget
+                endpoint="/api/tenant/storage/trends"
+                title="Vault Storage Consumption Trends"
+                subtitle="Timeline of stored document volume, periodic uploads, and quota threshold"
+                onUploadClick={() => setNav('upload')}
+              />
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+                  <h3 className="text-sm font-semibold text-[#0B192C]">Usage by File Format</h3>
+                  {storageDetail.byType.map((row) => {
+                    const pct =
+                      storageDetail.usedBytes > 0
+                        ? Math.round((row.bytes / storageDetail.usedBytes) * 100)
+                        : 0;
+                    return (
+                      <div key={row.extension} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-mono font-medium">
+                            {row.extension} ({row.count})
+                          </span>
+                          <span className="font-mono tabular-nums text-slate-600">
+                            {formatBytes(row.bytes)} · {pct}%
+                          </span>
+                        </div>
+                        <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div className="h-full bg-[#0B192C]" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+                  <h3 className="text-sm font-semibold text-[#0B192C]">
+                    Usage by Nootaayo Category
+                  </h3>
+                  {storageDetail.byCategory.map((row) => {
+                    const pct =
+                      storageDetail.usedBytes > 0
+                        ? Math.round((row.bytes / storageDetail.usedBytes) * 100)
+                        : 0;
+                    return (
+                      <div key={row.category} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-medium">
+                            {row.category} ({row.count})
+                          </span>
+                          <span className="font-mono tabular-nums text-slate-600">
+                            {formatBytes(row.bytes)} · {pct}%
+                          </span>
+                        </div>
+                        <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div className="h-full bg-[#C59B38]" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 13. SUBSCRIPTION & BILLING */}
+          {nav === 'subscription' && subInfo && (
+            <div className="space-y-6">
+              <div className="bg-white border border-slate-200 rounded-xl p-6 grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                  <div className="text-xs text-slate-500">Current Plan</div>
+                  <div className="mt-1 text-lg font-bold text-[#0B192C]">
+                    {subInfo.currentSubscription?.planName || 'None'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">Subscription Status</div>
+                  <div className="mt-1">
+                    <AccountStatusLabel
+                      status={subInfo.currentSubscription?.status || 'inactive'}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">Billing Amount</div>
+                  <div className="mt-1 text-lg font-bold font-mono tabular-nums text-[#0B192C]">
+                    {subInfo.currentSubscription
+                      ? `${formatCurrency(subInfo.currentSubscription.priceCents)} / ${subInfo.currentSubscription.billingCycle}`
+                      : '—'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">Expiration Date</div>
+                  <div className="mt-1 text-base font-mono tabular-nums text-[#0B192C]">
+                    {formatDate(subInfo.currentSubscription?.expirationDate)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200">
+                  <h3 className="text-sm font-semibold text-[#0B192C]">Office Payment History</h3>
+                </div>
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                      <th className="py-3 px-4">Reference</th>
+                      <th className="py-3 px-4">Method</th>
+                      <th className="py-3 px-4">Amount</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {subInfo.payments.map((p) => (
+                      <tr key={p.id}>
+                        <td className="py-3 px-4 font-mono text-xs">{p.referenceNumber}</td>
+                        <td className="py-3 px-4 text-xs uppercase">{p.paymentMethod}</td>
+                        <td className="py-3 px-4 font-mono text-xs tabular-nums">
+                          {formatCurrency(p.amountCents, p.currency)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <AccountStatusLabel
+                            status={p.status === 'confirmed' ? 'active' : p.status}
+                          />
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs tabular-nums">
+                          {formatDateTime(p.paidAt)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 14. SETTINGS */}
+          {nav === 'settings' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <form
+                onSubmit={handleSaveSettings}
+                className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+              >
+                <h2 className="text-base font-bold text-[#0B192C]">Office Profile & Localization</h2>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Office Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={profileForm.officeName}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, officeName: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Owner Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={profileForm.fullName}
+                    onChange={(e) => setProfileForm({ ...profileForm, fullName: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Phone</label>
+                    <input
+                      type="text"
+                      value={profileForm.phone}
+                      onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Workspace Language
+                    </label>
+                    <select
+                      value={profileForm.language}
+                      onChange={(e) =>
+                        setProfileForm({
+                          ...profileForm,
+                          language: e.target.value as LanguageCode,
+                        })
+                      }
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    >
+                      <option value="en">English</option>
+                      <option value="so">Af-Soomaali</option>
+                      <option value="ar">العربية (RTL)</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Office Address
+                  </label>
+                  <input
+                    type="text"
+                    value={profileForm.officeAddress}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, officeAddress: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  {t.actions.saveChanges}
+                </button>
+              </form>
+
+              <form
+                onSubmit={handleChangePassword}
+                className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 h-fit"
+              >
+                <h2 className="text-base font-bold text-[#0B192C]">Account Password</h2>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Current Password
+                  </label>
+                  <input
+                    type="password"
+                    value={pwdForm.currentPassword}
+                    onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    New Password (min. 8 characters)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={pwdForm.newPassword}
+                    onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  Update Password
+                </button>
+              </form>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Document Preview & Inspector Modal */}
+      {previewDocId && (
+        <DocumentPreviewModal
+          documentId={previewDocId}
+          categories={categories}
+          folders={folders}
+          onClose={() => setPreviewDocId(null)}
+          onUpdated={refreshWorkspace}
+        />
+      )}
+
+      {/* Move to Folder Modal */}
+      {showMoveModal && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-sm p-6 space-y-4">
+            <h3 className="text-base font-bold text-[#0B192C]">Move Selected Documents</h3>
+            <select
+              value={moveTargetFolderId}
+              onChange={(e) => setMoveTargetFolderId(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            >
+              <option value="">Root Vault</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowMoveModal(null)}
+                className="px-3.5 py-2 text-xs border border-slate-300 rounded-lg cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await handleBatchAction(
+                    'move',
+                    moveTargetFolderId ? Number(moveTargetFolderId) : null,
+                  );
+                  setShowMoveModal(null);
+                }}
+                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-white rounded-lg cursor-pointer"
+              >
+                Move Files
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rename Folder Modal */}
+      {renamingFolder && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleRenameFolder}
+            className="bg-white rounded-xl border border-slate-200 w-full max-w-sm p-6 space-y-4"
+          >
+            <h3 className="text-base font-bold text-[#0B192C]">Rename Folder</h3>
+            <input
+              type="text"
+              required
+              value={renameFolderValue}
+              onChange={(e) => setRenameFolderValue(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRenamingFolder(null)}
+                className="px-3.5 py-2 text-xs border border-slate-300 rounded-lg cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-white rounded-lg cursor-pointer"
+              >
+                Save Name
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
