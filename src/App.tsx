@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthScreen } from './components/AuthScreen';
 import { CustomerDashboard } from './components/CustomerDashboard';
 import { apiFetch, getAuthToken, setAuthToken } from './lib/api';
-import { auth } from './lib/firebase';
 import type { AuthSessionData } from './types/nootaayo';
 
 export default function App() {
@@ -26,32 +24,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user && !getAuthToken()) {
-        try {
-          const token = await user.getIdToken();
-          setAuthToken(token);
-          await loadSession();
-        } catch {
-          setAuthToken(null);
-          setSession(null);
-        }
-      } else if (getAuthToken()) {
-        await loadSession();
-      }
-      setInitializing(false);
-    });
-    return () => unsubscribe();
+    loadSession().finally(() => setInitializing(false));
   }, [loadSession]);
 
   async function handleLogout() {
     setAuthToken(null);
     setSession(null);
-    try {
-      await signOut(auth);
-    } catch {
-      // ignore if signed in via credential token
-    }
   }
 
   if (initializing) {

@@ -2,7 +2,6 @@ import type { NextFunction, Request, Response } from 'express';
 import { desc, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { profiles, subscriptions, tenants } from '../db/schema.ts';
-import { adminAuth } from '../lib/firebase-admin.ts';
 import { verifySessionToken } from './security.ts';
 
 export interface AuthContext {
@@ -92,90 +91,23 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
   }
 
   try {
-    // 1. Check custom signed session token (nty.*)
-    if (token.startsWith('nty.')) {
-      const payload = verifySessionToken(token);
-      if (!payload) {
-        return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
-      }
-
-      const [profile] = await db
-        .select()
-        .from(profiles)
-        .where(eq(profiles.id, payload.profileId))
-        .limit(1);
-
-      if (!profile) {
-        return res.status(401).json({ error: 'Account profile not found.' });
-      }
-
-      const policy = await loadTenantAndPolicy(profile.tenantId);
-      req.auth = {
-        profile,
-        ...policy,
-      };
-      return next();
+    if (!token.startsWith('nty.')) {
+      return res.status(401).json({ error: 'Invalid or expired session token. Please sign in again.' });
     }
 
-    // 2. Otherwise verify Firebase ID Token
-    const decoded = await adminAuth.verifyIdToken(token);
-    const email = (decoded.email || '').toLowerCase();
-
-    let [profile] = await db.select().from(profiles).where(eq(profiles.uid, decoded.uid)).limit(1);
-
-    if (!profile && email) {
-      const [byEmail] = await db.select().from(profiles).where(eq(profiles.email, email)).limit(1);
-      if (byEmail) {
-        const [updated] = await db
-          .update(profiles)
-          .set({
-            uid: decoded.uid,
-            avatarUrl: decoded.picture || byEmail.avatarUrl,
-            lastLoginAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .where(eq(profiles.id, byEmail.id))
-          .returning();
-        profile = updated;
-      }
+    const payload = verifySessionToken(token);
+    if (!payload) {
+      return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
     }
 
-    // Auto-provision platform owner if matching PLATFORM_OWNER_EMAIL or if no super_admin exists
-    if (!profile && email) {
-      const existingAdmins = await db
-        .select({ id: profiles.id })
-        .from(profiles)
-        .where(eq(profiles.role, 'super_admin'))
-        .limit(1);
-
-      if (email === PLATFORM_OWNER_EMAIL.toLowerCase() || existingAdmins.length === 0) {
-        const [created] = await db
-          .insert(profiles)
-          .values({
-            uid: decoded.uid,
-            email,
-            fullName: decoded.name || 'Platform Administrator',
-            role: 'super_admin',
-            avatarUrl: decoded.picture || null,
-            lastLoginAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: profiles.email,
-            set: {
-              uid: decoded.uid,
-              lastLoginAt: new Date(),
-              updatedAt: new Date(),
-            },
-          })
-          .returning();
-        profile = created;
-      }
-    }
+    const [profile] = await db
+      .select()
+      .from(profiles)
+      .where(eq(profiles.id, payload.profileId))
+      .limit(1);
 
     if (!profile) {
-      return res.status(403).json({
-        error: 'No NOOTAAYO office account is linked to this Google email. Please sign in with your office credentials or ask your administrator to invite this email.',
-      });
+      return res.status(401).json({ error: 'Account profile not found.' });
     }
 
     const policy = await loadTenantAndPolicy(profile.tenantId);

@@ -1,5 +1,3 @@
-import { auth } from './firebase';
-
 // Memory-only Bearer token store (never persisted in localStorage or sessionStorage)
 let inMemoryToken: string | null = null;
 
@@ -12,18 +10,6 @@ export function getAuthToken(): string | null {
 }
 
 async function resolveActiveBearerToken(): Promise<string | null> {
-  if (inMemoryToken && inMemoryToken.startsWith('nty.')) {
-    return inMemoryToken;
-  }
-  if (auth.currentUser) {
-    try {
-      const fresh = await auth.currentUser.getIdToken();
-      inMemoryToken = fresh;
-      return fresh;
-    } catch {
-      return inMemoryToken;
-    }
-  }
   return inMemoryToken;
 }
 

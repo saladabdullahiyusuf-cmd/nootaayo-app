@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
 import {
   ArrowRight,
   Building2,
@@ -10,7 +9,6 @@ import {
   Lock,
   ShieldCheck,
 } from 'lucide-react';
-import { auth, googleAuthProvider } from '../lib/firebase';
 import { apiFetch, setAuthToken } from '../lib/api';
 
 interface BootstrapStatus {
@@ -78,23 +76,6 @@ export function AuthScreen({
         .catch((err) => setError(err.message));
     }
   }, []);
-
-  async function handleGoogleLogin() {
-    setError(null);
-    setLoading(true);
-    try {
-      const cred = await signInWithPopup(auth, googleAuthProvider);
-      const idToken = await cred.user.getIdToken();
-      setAuthToken(idToken);
-      await onAuthenticated();
-    } catch (err: unknown) {
-      setAuthToken(null);
-      const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function handleCredentialLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -280,39 +261,6 @@ export function AuthScreen({
 
           {mode === 'login' && (
             <>
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                disabled={loading}
-                className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 border border-slate-300 rounded-lg text-sm font-medium text-[#0B192C] bg-white hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
-                  />
-                </svg>
-                <span>Continue with Google</span>
-              </button>
-
-              <div className="my-5 flex items-center gap-3">
-                <div className="flex-1 h-px bg-slate-200" />
-                <span className="text-xs text-slate-400">or sign in with office credentials</span>
-                <div className="flex-1 h-px bg-slate-200" />
-              </div>
-
               <form onSubmit={handleCredentialLogin} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -404,6 +352,14 @@ export function AuthScreen({
 
           {mode === 'claim' && (
             <form onSubmit={handleClaimAdmin} className="space-y-4">
+              {bootstrap?.ownerEmailHint && (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                  Super Admin Email:{' '}
+                  <span className="font-mono font-medium text-[#0B192C]">
+                    {bootstrap.ownerEmailHint}
+                  </span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   Platform Owner Name
