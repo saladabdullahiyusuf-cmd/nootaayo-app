@@ -16,8 +16,10 @@ import {
   folders,
   notifications,
   payments,
+  profiles,
   storageUsage,
   subscriptions,
+  userRoles,
 } from '../../db/schema.ts';
 import {
   AuthedRequest,
@@ -29,6 +31,7 @@ import {
   ALLOWED_EXTENSIONS,
   createSignedStorageUrl,
   generateRandomToken,
+  hashPassword,
   MAX_SINGLE_FILE_BYTES,
   resolveTenantFilePath,
   sanitizeFilename,
@@ -1653,6 +1656,205 @@ router.post('/notifications/read', async (req: AuthedRequest, res) => {
   } catch (err) {
     console.error('Mark notifications read error:', err);
     res.status(500).json({ error: 'Failed to mark notifications read.' });
+  }
+});
+
+// List office users (Office Owner only)
+router.get('/users', async (req: AuthedRequest, res) => {
+  try {
+    if (req.auth!.profile.role !== 'office_owner') {
+      return res.status(403).json({ error: 'Only the office owner can view office team users.' });
+    }
+    const tenant = req.auth!.tenant!;
+    const rows = await db
+      .select({
+        id: profiles.id,
+        email: profiles.email,
+        username: profiles.username,
+        fullName: profiles.fullName,
+        phone: profiles.phone,
+        role: profiles.role,
+        passwordHash: profiles.passwordHash,
+        lastLoginAt: profiles.lastLoginAt,
+        createdAt: profiles.createdAt,
+      })
+      .from(profiles)
+      .where(eq(profiles.tenantId, tenant.id))
+      .orderBy(asc(profiles.id));
+
+    res.json({
+      users: rows.map((u) => ({
+        id: u.id,
+        email: u.email,
+        username: u.username,
+        fullName: u.fullName,
+        phone: u.phone,
+        role: u.role,
+        hasPassword: Boolean(u.passwordHash),
+        lastLoginAt: u.lastLoginAt,
+        createdAt: u.createdAt,
+      })),
+    });
+  } catch (err) {
+    console.error('List tenant users error:', err);
+    res.status(500).json({ error: 'Failed to load office users.' });
+  }
+});
+
+// Create an office staff user inside current tenant (Office Owner only)
+router.post('/users', async (req: AuthedRequest, res) => {
+  try {
+    if (req.auth!.profile.role !== 'office_owner') {
+      return res.status(403).json({ error: 'Only the office owner can create office staff accounts.' });
+    }
+    const tenant = req.auth!.tenant!;
+    const { fullName, email, username, phone, password } = req.body as {
+      fullName?: unknown;
+      email?: unknown;
+      username?: unknown;
+      phone?: unknown;
+      password?: unknown;
+    };
+
+    if (typeof fullName !== 'string' || !fullName.trim()) {
+      return res.status(400).json({ error: 'Full name is required.' });
+    }
+    if (typeof email !== 'string' || !email.trim().includes('@')) {
+      return res.status(400).json({ error: 'Valid email address is required.' });
+    }
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanUsername =
+      typeof username === 'string' && username.trim()
+        ? username.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '_')
+        : `${cleanEmail.split('@')[0].replace(/[^a-z0-9_.-]/g, '_')}_${Date.now().toString().slice(-4)}`;
+
+    const [created] = await db
+      .insert(profiles)
+      .values({
+        tenantId: tenant.id,
+        email: cleanEmail,
+        username: cleanUsername,
+        fullName: fullName.trim(),
+        phone: typeof phone === 'string' ? phone.trim() : '',
+        passwordHash: hashPassword(password),
+        role: 'office_staff',
+        language: req.auth!.profile.language || 'en',
+        sessionTimeoutSeconds: 1800,
+      })
+      .returning();
+
+    await db.insert(userRoles).values({
+      profileId: created.id,
+      tenantId: tenant.id,
+      role: 'office_staff',
+      assignedBy: req.auth!.profile.id,
+    });
+
+    await db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      actorProfileId: req.auth!.profile.id,
+      actorName: req.auth!.profile.fullName,
+      actorRole: req.auth!.profile.role,
+      action: 'OFFICE_USER_CREATED',
+      targetType: 'profile',
+      targetId: String(created.id),
+      metadata: { targetEmail: created.email, role: 'office_staff' },
+      ipAddress: req.ip || '',
+    });
+
+    res.status(201).json({
+      user: {
+        id: created.id,
+        email: created.email,
+        username: created.username,
+        fullName: created.fullName,
+        phone: created.phone,
+        role: created.role,
+        hasPassword: true,
+        lastLoginAt: created.lastLoginAt,
+        createdAt: created.createdAt,
+      },
+    });
+  } catch (err: unknown) {
+    const pgCode = (err as { code?: string })?.code;
+    if (pgCode === '23505') {
+      return res.status(409).json({ error: 'A user with this email or username already exists.' });
+    }
+    console.error('Create tenant user error:', err);
+    res.status(500).json({ error: 'Failed to create office user.' });
+  }
+});
+
+// Change password for a user belonging to current tenant (Office Owner only)
+router.post('/users/:profileId/password', async (req: AuthedRequest, res) => {
+  try {
+    if (req.auth!.profile.role !== 'office_owner') {
+      return res.status(403).json({ error: 'Only the office owner can change user passwords.' });
+    }
+    const tenant = req.auth!.tenant!;
+    const targetId = Number(req.params.profileId);
+    if (!Number.isFinite(targetId)) {
+      return res.status(400).json({ error: 'Invalid user ID.' });
+    }
+
+    const { newPassword, confirmPassword } = req.body as {
+      newPassword?: unknown;
+      confirmPassword?: unknown;
+    };
+
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    }
+    if (confirmPassword !== undefined && (typeof confirmPassword !== 'string' || newPassword !== confirmPassword)) {
+      return res.status(400).json({ error: 'New password and confirmation do not match.' });
+    }
+
+    const [target] = await db
+      .select()
+      .from(profiles)
+      .where(and(eq(profiles.id, targetId), eq(profiles.tenantId, tenant.id)))
+      .limit(1);
+
+    if (!target) {
+      return res.status(404).json({ error: 'Office user not found.' });
+    }
+
+    if (target.role === 'super_admin') {
+      return res.status(403).json({ error: 'Forbidden.' });
+    }
+
+    await db
+      .update(profiles)
+      .set({
+        passwordHash: hashPassword(newPassword),
+        inviteToken: null,
+        inviteExpiresAt: null,
+        resetToken: null,
+        resetExpiresAt: null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(profiles.id, target.id), eq(profiles.tenantId, tenant.id)));
+
+    await db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      actorProfileId: req.auth!.profile.id,
+      actorName: req.auth!.profile.fullName,
+      actorRole: req.auth!.profile.role,
+      action: 'OWNER_USER_PASSWORD_CHANGED',
+      targetType: 'profile',
+      targetId: String(target.id),
+      metadata: { targetEmail: target.email, targetRole: target.role },
+      ipAddress: req.ip || '',
+    });
+
+    res.json({ message: `Password updated for ${target.fullName} (${target.email}).` });
+  } catch (err) {
+    console.error('Owner change user password error:', err);
+    res.status(500).json({ error: 'Failed to update user password.' });
   }
 });
 

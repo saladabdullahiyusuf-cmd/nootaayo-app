@@ -78608,15 +78608,29 @@ router.get("/customers/:id", async (req, res) => {
     if (!tenant) {
       return res.status(404).json({ error: "Customer not found." });
     }
-    const [ownerProfile] = await db.select({
+    const officeProfiles = await db.select({
       id: profiles.id,
       email: profiles.email,
       username: profiles.username,
       fullName: profiles.fullName,
       phone: profiles.phone,
+      role: profiles.role,
+      passwordHash: profiles.passwordHash,
       inviteToken: profiles.inviteToken,
       lastLoginAt: profiles.lastLoginAt
-    }).from(profiles).where(eq(profiles.tenantId, tenantId)).limit(1);
+    }).from(profiles).where(eq(profiles.tenantId, tenantId)).orderBy(asc(profiles.id));
+    const users = officeProfiles.map((u) => ({
+      id: u.id,
+      email: u.email,
+      username: u.username,
+      fullName: u.fullName,
+      phone: u.phone,
+      role: u.role,
+      hasPassword: Boolean(u.passwordHash),
+      inviteToken: u.inviteToken,
+      lastLoginAt: u.lastLoginAt
+    }));
+    const ownerProfile = users.find((u) => u.role === "office_owner") ?? users[0] ?? null;
     const [usage] = await db.select().from(storageUsage).where(eq(storageUsage.tenantId, tenantId)).limit(1);
     const subHistory = await db.select().from(subscriptions).where(eq(subscriptions.tenantId, tenantId)).orderBy(desc(subscriptions.createdAt));
     const payHistory = await db.select().from(payments).where(eq(payments.tenantId, tenantId)).orderBy(desc(payments.paidAt));
@@ -78641,7 +78655,8 @@ router.get("/customers/:id", async (req, res) => {
     const notifHistory = await db.select().from(notifications).where(eq(notifications.tenantId, tenantId)).orderBy(desc(notifications.createdAt)).limit(10);
     res.json({
       customer: tenant,
-      ownerProfile: ownerProfile ?? null,
+      ownerProfile,
+      users,
       storageUsage: usage ?? { usedBytes: 0, documentCount: 0 },
       subscriptions: subHistory,
       payments: payHistory,
@@ -78760,13 +78775,37 @@ router.post("/customers/:id/status", async (req, res) => {
 router.post("/customers/:id/invite", async (req, res) => {
   try {
     const tenantId = Number(req.params.id);
+    if (!Number.isFinite(tenantId)) {
+      return res.status(400).json({ error: "Invalid customer ID." });
+    }
     const { newPassword } = req.body;
     const [profile] = await db.select().from(profiles).where(and(eq(profiles.tenantId, tenantId), eq(profiles.role, "office_owner"))).limit(1);
     if (!profile) {
       return res.status(404).json({ error: "Owner profile not found." });
     }
-    if (newPassword && newPassword.length >= 8) {
-      await db.update(profiles).set({ passwordHash: hashPassword(newPassword), updatedAt: /* @__PURE__ */ new Date() }).where(eq(profiles.id, profile.id));
+    if (newPassword !== void 0) {
+      if (typeof newPassword !== "string" || newPassword.length < 8) {
+        return res.status(400).json({ error: "New password must be at least 8 characters." });
+      }
+      await db.update(profiles).set({
+        passwordHash: hashPassword(newPassword),
+        inviteToken: null,
+        inviteExpiresAt: null,
+        resetToken: null,
+        resetExpiresAt: null,
+        updatedAt: /* @__PURE__ */ new Date()
+      }).where(eq(profiles.id, profile.id));
+      await db.insert(auditLogs).values({
+        tenantId,
+        actorProfileId: req.auth.profile.id,
+        actorName: req.auth.profile.fullName,
+        actorRole: req.auth.profile.role,
+        action: "ADMIN_USER_PASSWORD_CHANGED",
+        targetType: "profile",
+        targetId: String(profile.id),
+        metadata: { targetEmail: profile.email },
+        ipAddress: req.ip || ""
+      });
       return res.json({ message: "Customer password set successfully." });
     }
     const token = generateRandomToken();
@@ -78776,6 +78815,97 @@ router.post("/customers/:id/invite", async (req, res) => {
   } catch (err) {
     console.error("Invite regen error:", err);
     res.status(500).json({ error: "Failed to issue customer credentials." });
+  }
+});
+router.post("/customers/:id/password", async (req, res) => {
+  try {
+    const tenantId = Number(req.params.id);
+    if (!Number.isFinite(tenantId)) {
+      return res.status(400).json({ error: "Invalid customer ID." });
+    }
+    const { newPassword, confirmPassword, profileId } = req.body;
+    if (typeof newPassword !== "string" || newPassword.length < 8) {
+      return res.status(400).json({ error: "New password must be at least 8 characters." });
+    }
+    if (confirmPassword !== void 0 && (typeof confirmPassword !== "string" || newPassword !== confirmPassword)) {
+      return res.status(400).json({ error: "New password and confirmation do not match." });
+    }
+    let targetProfile;
+    if (profileId !== void 0 && Number.isFinite(Number(profileId))) {
+      const [found] = await db.select().from(profiles).where(and(eq(profiles.id, Number(profileId)), eq(profiles.tenantId, tenantId))).limit(1);
+      targetProfile = found;
+    } else {
+      const officeUsers = await db.select().from(profiles).where(eq(profiles.tenantId, tenantId)).orderBy(asc(profiles.id));
+      targetProfile = officeUsers.find((u) => u.role === "office_owner") ?? officeUsers[0];
+    }
+    if (!targetProfile) {
+      return res.status(404).json({ error: "Customer user profile not found." });
+    }
+    await db.update(profiles).set({
+      passwordHash: hashPassword(newPassword),
+      inviteToken: null,
+      inviteExpiresAt: null,
+      resetToken: null,
+      resetExpiresAt: null,
+      updatedAt: /* @__PURE__ */ new Date()
+    }).where(eq(profiles.id, targetProfile.id));
+    await db.insert(auditLogs).values({
+      tenantId,
+      actorProfileId: req.auth.profile.id,
+      actorName: req.auth.profile.fullName,
+      actorRole: req.auth.profile.role,
+      action: "ADMIN_USER_PASSWORD_CHANGED",
+      targetType: "profile",
+      targetId: String(targetProfile.id),
+      metadata: { targetEmail: targetProfile.email, targetRole: targetProfile.role },
+      ipAddress: req.ip || ""
+    });
+    res.json({ message: `Password updated for ${targetProfile.email}.` });
+  } catch (err) {
+    console.error("Admin change customer password error:", err);
+    res.status(500).json({ error: "Failed to update customer password." });
+  }
+});
+router.post("/users/:profileId/password", async (req, res) => {
+  try {
+    const profileId = Number(req.params.profileId);
+    if (!Number.isFinite(profileId)) {
+      return res.status(400).json({ error: "Invalid user ID." });
+    }
+    const { newPassword, confirmPassword } = req.body;
+    if (typeof newPassword !== "string" || newPassword.length < 8) {
+      return res.status(400).json({ error: "New password must be at least 8 characters." });
+    }
+    if (confirmPassword !== void 0 && (typeof confirmPassword !== "string" || newPassword !== confirmPassword)) {
+      return res.status(400).json({ error: "New password and confirmation do not match." });
+    }
+    const [target] = await db.select().from(profiles).where(eq(profiles.id, profileId)).limit(1);
+    if (!target) {
+      return res.status(404).json({ error: "User profile not found." });
+    }
+    await db.update(profiles).set({
+      passwordHash: hashPassword(newPassword),
+      inviteToken: null,
+      inviteExpiresAt: null,
+      resetToken: null,
+      resetExpiresAt: null,
+      updatedAt: /* @__PURE__ */ new Date()
+    }).where(eq(profiles.id, target.id));
+    await db.insert(auditLogs).values({
+      tenantId: target.tenantId,
+      actorProfileId: req.auth.profile.id,
+      actorName: req.auth.profile.fullName,
+      actorRole: req.auth.profile.role,
+      action: "ADMIN_USER_PASSWORD_CHANGED",
+      targetType: "profile",
+      targetId: String(target.id),
+      metadata: { targetEmail: target.email, targetRole: target.role },
+      ipAddress: req.ip || ""
+    });
+    res.json({ message: `Password updated for ${target.fullName} (${target.email}).` });
+  } catch (err) {
+    console.error("Admin change user password error:", err);
+    res.status(500).json({ error: "Failed to update user password." });
   }
 });
 router.delete("/customers/:id", async (req, res) => {
@@ -79479,16 +79609,31 @@ router2.patch("/profile", requireAuth, async (req, res) => {
 router2.post("/change-password", requireAuth, async (req, res) => {
   try {
     const { profile } = req.auth;
-    const { currentPassword, newPassword } = req.body;
-    if (!newPassword || newPassword.length < 8) {
+    const { currentPassword, newPassword, confirmPassword } = req.body;
+    if (typeof newPassword !== "string" || newPassword.length < 8) {
       return res.status(400).json({ error: "New password must be at least 8 characters." });
     }
+    if (confirmPassword !== void 0) {
+      if (typeof confirmPassword !== "string" || newPassword !== confirmPassword) {
+        return res.status(400).json({ error: "New password and confirmation do not match." });
+      }
+    }
     if (profile.passwordHash) {
-      if (!currentPassword || !verifyPassword(currentPassword, profile.passwordHash)) {
+      if (typeof currentPassword !== "string" || !currentPassword || !verifyPassword(currentPassword, profile.passwordHash)) {
         return res.status(400).json({ error: "Current password is incorrect." });
       }
     }
-    await db.update(profiles).set({ passwordHash: hashPassword(newPassword), updatedAt: /* @__PURE__ */ new Date() }).where(eq(profiles.id, profile.id));
+    const [updatedProfile] = await db.update(profiles).set({
+      passwordHash: hashPassword(newPassword),
+      inviteToken: null,
+      inviteExpiresAt: null,
+      resetToken: null,
+      resetExpiresAt: null,
+      updatedAt: /* @__PURE__ */ new Date()
+    }).where(eq(profiles.id, profile.id)).returning();
+    if (updatedProfile) {
+      issueSessionForProfile(req, res, updatedProfile);
+    }
     await db.insert(auditLogs).values({
       tenantId: profile.tenantId,
       actorProfileId: profile.id,
@@ -85211,6 +85356,158 @@ router4.post("/notifications/read", async (req, res) => {
   } catch (err) {
     console.error("Mark notifications read error:", err);
     res.status(500).json({ error: "Failed to mark notifications read." });
+  }
+});
+router4.get("/users", async (req, res) => {
+  try {
+    if (req.auth.profile.role !== "office_owner") {
+      return res.status(403).json({ error: "Only the office owner can view office team users." });
+    }
+    const tenant = req.auth.tenant;
+    const rows = await db.select({
+      id: profiles.id,
+      email: profiles.email,
+      username: profiles.username,
+      fullName: profiles.fullName,
+      phone: profiles.phone,
+      role: profiles.role,
+      passwordHash: profiles.passwordHash,
+      lastLoginAt: profiles.lastLoginAt,
+      createdAt: profiles.createdAt
+    }).from(profiles).where(eq(profiles.tenantId, tenant.id)).orderBy(asc(profiles.id));
+    res.json({
+      users: rows.map((u) => ({
+        id: u.id,
+        email: u.email,
+        username: u.username,
+        fullName: u.fullName,
+        phone: u.phone,
+        role: u.role,
+        hasPassword: Boolean(u.passwordHash),
+        lastLoginAt: u.lastLoginAt,
+        createdAt: u.createdAt
+      }))
+    });
+  } catch (err) {
+    console.error("List tenant users error:", err);
+    res.status(500).json({ error: "Failed to load office users." });
+  }
+});
+router4.post("/users", async (req, res) => {
+  try {
+    if (req.auth.profile.role !== "office_owner") {
+      return res.status(403).json({ error: "Only the office owner can create office staff accounts." });
+    }
+    const tenant = req.auth.tenant;
+    const { fullName, email, username, phone, password } = req.body;
+    if (typeof fullName !== "string" || !fullName.trim()) {
+      return res.status(400).json({ error: "Full name is required." });
+    }
+    if (typeof email !== "string" || !email.trim().includes("@")) {
+      return res.status(400).json({ error: "Valid email address is required." });
+    }
+    if (typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({ error: "Password must be at least 8 characters." });
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanUsername = typeof username === "string" && username.trim() ? username.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "_") : `${cleanEmail.split("@")[0].replace(/[^a-z0-9_.-]/g, "_")}_${Date.now().toString().slice(-4)}`;
+    const [created] = await db.insert(profiles).values({
+      tenantId: tenant.id,
+      email: cleanEmail,
+      username: cleanUsername,
+      fullName: fullName.trim(),
+      phone: typeof phone === "string" ? phone.trim() : "",
+      passwordHash: hashPassword(password),
+      role: "office_staff",
+      language: req.auth.profile.language || "en",
+      sessionTimeoutSeconds: 1800
+    }).returning();
+    await db.insert(userRoles).values({
+      profileId: created.id,
+      tenantId: tenant.id,
+      role: "office_staff",
+      assignedBy: req.auth.profile.id
+    });
+    await db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      actorProfileId: req.auth.profile.id,
+      actorName: req.auth.profile.fullName,
+      actorRole: req.auth.profile.role,
+      action: "OFFICE_USER_CREATED",
+      targetType: "profile",
+      targetId: String(created.id),
+      metadata: { targetEmail: created.email, role: "office_staff" },
+      ipAddress: req.ip || ""
+    });
+    res.status(201).json({
+      user: {
+        id: created.id,
+        email: created.email,
+        username: created.username,
+        fullName: created.fullName,
+        phone: created.phone,
+        role: created.role,
+        hasPassword: true,
+        lastLoginAt: created.lastLoginAt,
+        createdAt: created.createdAt
+      }
+    });
+  } catch (err) {
+    const pgCode = err?.code;
+    if (pgCode === "23505") {
+      return res.status(409).json({ error: "A user with this email or username already exists." });
+    }
+    console.error("Create tenant user error:", err);
+    res.status(500).json({ error: "Failed to create office user." });
+  }
+});
+router4.post("/users/:profileId/password", async (req, res) => {
+  try {
+    if (req.auth.profile.role !== "office_owner") {
+      return res.status(403).json({ error: "Only the office owner can change user passwords." });
+    }
+    const tenant = req.auth.tenant;
+    const targetId = Number(req.params.profileId);
+    if (!Number.isFinite(targetId)) {
+      return res.status(400).json({ error: "Invalid user ID." });
+    }
+    const { newPassword, confirmPassword } = req.body;
+    if (typeof newPassword !== "string" || newPassword.length < 8) {
+      return res.status(400).json({ error: "New password must be at least 8 characters." });
+    }
+    if (confirmPassword !== void 0 && (typeof confirmPassword !== "string" || newPassword !== confirmPassword)) {
+      return res.status(400).json({ error: "New password and confirmation do not match." });
+    }
+    const [target] = await db.select().from(profiles).where(and(eq(profiles.id, targetId), eq(profiles.tenantId, tenant.id))).limit(1);
+    if (!target) {
+      return res.status(404).json({ error: "Office user not found." });
+    }
+    if (target.role === "super_admin") {
+      return res.status(403).json({ error: "Forbidden." });
+    }
+    await db.update(profiles).set({
+      passwordHash: hashPassword(newPassword),
+      inviteToken: null,
+      inviteExpiresAt: null,
+      resetToken: null,
+      resetExpiresAt: null,
+      updatedAt: /* @__PURE__ */ new Date()
+    }).where(and(eq(profiles.id, target.id), eq(profiles.tenantId, tenant.id)));
+    await db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      actorProfileId: req.auth.profile.id,
+      actorName: req.auth.profile.fullName,
+      actorRole: req.auth.profile.role,
+      action: "OWNER_USER_PASSWORD_CHANGED",
+      targetType: "profile",
+      targetId: String(target.id),
+      metadata: { targetEmail: target.email, targetRole: target.role },
+      ipAddress: req.ip || ""
+    });
+    res.json({ message: `Password updated for ${target.fullName} (${target.email}).` });
+  } catch (err) {
+    console.error("Owner change user password error:", err);
+    res.status(500).json({ error: "Failed to update user password." });
   }
 });
 var tenant_default = router4;

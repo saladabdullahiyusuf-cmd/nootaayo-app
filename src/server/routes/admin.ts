@@ -1,6 +1,6 @@
 import fs from 'fs';
 import { Router } from 'express';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   auditLogs,
@@ -476,19 +476,35 @@ router.get('/customers/:id', async (req, res) => {
       return res.status(404).json({ error: 'Customer not found.' });
     }
 
-    const [ownerProfile] = await db
+    const officeProfiles = await db
       .select({
         id: profiles.id,
         email: profiles.email,
         username: profiles.username,
         fullName: profiles.fullName,
         phone: profiles.phone,
+        role: profiles.role,
+        passwordHash: profiles.passwordHash,
         inviteToken: profiles.inviteToken,
         lastLoginAt: profiles.lastLoginAt,
       })
       .from(profiles)
       .where(eq(profiles.tenantId, tenantId))
-      .limit(1);
+      .orderBy(asc(profiles.id));
+
+    const users = officeProfiles.map((u) => ({
+      id: u.id,
+      email: u.email,
+      username: u.username,
+      fullName: u.fullName,
+      phone: u.phone,
+      role: u.role,
+      hasPassword: Boolean(u.passwordHash),
+      inviteToken: u.inviteToken,
+      lastLoginAt: u.lastLoginAt,
+    }));
+
+    const ownerProfile = users.find((u) => u.role === 'office_owner') ?? users[0] ?? null;
 
     const [usage] = await db
       .select()
@@ -542,7 +558,8 @@ router.get('/customers/:id', async (req, res) => {
 
     res.json({
       customer: tenant,
-      ownerProfile: ownerProfile ?? null,
+      ownerProfile,
+      users,
       storageUsage: usage ?? { usedBytes: 0, documentCount: 0 },
       subscriptions: subHistory,
       payments: payHistory,
@@ -724,11 +741,14 @@ router.post('/customers/:id/status', async (req: AuthedRequest, res) => {
   }
 });
 
-// Regenerate invite link or set password for customer
+// Regenerate invite link or set password for customer owner
 router.post('/customers/:id/invite', async (req: AuthedRequest, res) => {
   try {
     const tenantId = Number(req.params.id);
-    const { newPassword } = req.body as { newPassword?: string };
+    if (!Number.isFinite(tenantId)) {
+      return res.status(400).json({ error: 'Invalid customer ID.' });
+    }
+    const { newPassword } = req.body as { newPassword?: unknown };
     const [profile] = await db
       .select()
       .from(profiles)
@@ -739,11 +759,33 @@ router.post('/customers/:id/invite', async (req: AuthedRequest, res) => {
       return res.status(404).json({ error: 'Owner profile not found.' });
     }
 
-    if (newPassword && newPassword.length >= 8) {
+    if (newPassword !== undefined) {
+      if (typeof newPassword !== 'string' || newPassword.length < 8) {
+        return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+      }
       await db
         .update(profiles)
-        .set({ passwordHash: hashPassword(newPassword), updatedAt: new Date() })
+        .set({
+          passwordHash: hashPassword(newPassword),
+          inviteToken: null,
+          inviteExpiresAt: null,
+          resetToken: null,
+          resetExpiresAt: null,
+          updatedAt: new Date(),
+        })
         .where(eq(profiles.id, profile.id));
+
+      await db.insert(auditLogs).values({
+        tenantId,
+        actorProfileId: req.auth!.profile.id,
+        actorName: req.auth!.profile.fullName,
+        actorRole: req.auth!.profile.role,
+        action: 'ADMIN_USER_PASSWORD_CHANGED',
+        targetType: 'profile',
+        targetId: String(profile.id),
+        metadata: { targetEmail: profile.email },
+        ipAddress: req.ip || '',
+      });
       return res.json({ message: 'Customer password set successfully.' });
     }
 
@@ -758,6 +800,140 @@ router.post('/customers/:id/invite', async (req: AuthedRequest, res) => {
   } catch (err) {
     console.error('Invite regen error:', err);
     res.status(500).json({ error: 'Failed to issue customer credentials.' });
+  }
+});
+
+// Super Admin directly sets or changes a customer owner's password
+router.post('/customers/:id/password', async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = Number(req.params.id);
+    if (!Number.isFinite(tenantId)) {
+      return res.status(400).json({ error: 'Invalid customer ID.' });
+    }
+
+    const { newPassword, confirmPassword, profileId } = req.body as {
+      newPassword?: unknown;
+      confirmPassword?: unknown;
+      profileId?: unknown;
+    };
+
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    }
+    if (confirmPassword !== undefined && (typeof confirmPassword !== 'string' || newPassword !== confirmPassword)) {
+      return res.status(400).json({ error: 'New password and confirmation do not match.' });
+    }
+
+    let targetProfile: typeof profiles.$inferSelect | undefined;
+    if (profileId !== undefined && Number.isFinite(Number(profileId))) {
+      const [found] = await db
+        .select()
+        .from(profiles)
+        .where(and(eq(profiles.id, Number(profileId)), eq(profiles.tenantId, tenantId)))
+        .limit(1);
+      targetProfile = found;
+    } else {
+      const officeUsers = await db
+        .select()
+        .from(profiles)
+        .where(eq(profiles.tenantId, tenantId))
+        .orderBy(asc(profiles.id));
+      targetProfile = officeUsers.find((u) => u.role === 'office_owner') ?? officeUsers[0];
+    }
+
+    if (!targetProfile) {
+      return res.status(404).json({ error: 'Customer user profile not found.' });
+    }
+
+    await db
+      .update(profiles)
+      .set({
+        passwordHash: hashPassword(newPassword),
+        inviteToken: null,
+        inviteExpiresAt: null,
+        resetToken: null,
+        resetExpiresAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(profiles.id, targetProfile.id));
+
+    await db.insert(auditLogs).values({
+      tenantId,
+      actorProfileId: req.auth!.profile.id,
+      actorName: req.auth!.profile.fullName,
+      actorRole: req.auth!.profile.role,
+      action: 'ADMIN_USER_PASSWORD_CHANGED',
+      targetType: 'profile',
+      targetId: String(targetProfile.id),
+      metadata: { targetEmail: targetProfile.email, targetRole: targetProfile.role },
+      ipAddress: req.ip || '',
+    });
+
+    res.json({ message: `Password updated for ${targetProfile.email}.` });
+  } catch (err) {
+    console.error('Admin change customer password error:', err);
+    res.status(500).json({ error: 'Failed to update customer password.' });
+  }
+});
+
+// Super Admin directly sets or changes any user profile's password
+router.post('/users/:profileId/password', async (req: AuthedRequest, res) => {
+  try {
+    const profileId = Number(req.params.profileId);
+    if (!Number.isFinite(profileId)) {
+      return res.status(400).json({ error: 'Invalid user ID.' });
+    }
+
+    const { newPassword, confirmPassword } = req.body as {
+      newPassword?: unknown;
+      confirmPassword?: unknown;
+    };
+
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    }
+    if (confirmPassword !== undefined && (typeof confirmPassword !== 'string' || newPassword !== confirmPassword)) {
+      return res.status(400).json({ error: 'New password and confirmation do not match.' });
+    }
+
+    const [target] = await db
+      .select()
+      .from(profiles)
+      .where(eq(profiles.id, profileId))
+      .limit(1);
+
+    if (!target) {
+      return res.status(404).json({ error: 'User profile not found.' });
+    }
+
+    await db
+      .update(profiles)
+      .set({
+        passwordHash: hashPassword(newPassword),
+        inviteToken: null,
+        inviteExpiresAt: null,
+        resetToken: null,
+        resetExpiresAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(profiles.id, target.id));
+
+    await db.insert(auditLogs).values({
+      tenantId: target.tenantId,
+      actorProfileId: req.auth!.profile.id,
+      actorName: req.auth!.profile.fullName,
+      actorRole: req.auth!.profile.role,
+      action: 'ADMIN_USER_PASSWORD_CHANGED',
+      targetType: 'profile',
+      targetId: String(target.id),
+      metadata: { targetEmail: target.email, targetRole: target.role },
+      ipAddress: req.ip || '',
+    });
+
+    res.json({ message: `Password updated for ${target.fullName} (${target.email}).` });
+  } catch (err) {
+    console.error('Admin change user password error:', err);
+    res.status(500).json({ error: 'Failed to update user password.' });
   }
 });
 

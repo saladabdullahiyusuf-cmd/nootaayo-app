@@ -593,25 +593,48 @@ router.patch('/profile', requireAuth, async (req: AuthedRequest, res) => {
 router.post('/change-password', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const { profile } = req.auth!;
-    const { currentPassword, newPassword } = req.body as {
-      currentPassword?: string;
-      newPassword?: string;
+    const { currentPassword, newPassword, confirmPassword } = req.body as {
+      currentPassword?: unknown;
+      newPassword?: unknown;
+      confirmPassword?: unknown;
     };
 
-    if (!newPassword || newPassword.length < 8) {
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
       return res.status(400).json({ error: 'New password must be at least 8 characters.' });
     }
 
+    if (confirmPassword !== undefined) {
+      if (typeof confirmPassword !== 'string' || newPassword !== confirmPassword) {
+        return res.status(400).json({ error: 'New password and confirmation do not match.' });
+      }
+    }
+
     if (profile.passwordHash) {
-      if (!currentPassword || !verifyPassword(currentPassword, profile.passwordHash)) {
+      if (
+        typeof currentPassword !== 'string' ||
+        !currentPassword ||
+        !verifyPassword(currentPassword, profile.passwordHash)
+      ) {
         return res.status(400).json({ error: 'Current password is incorrect.' });
       }
     }
 
-    await db
+    const [updatedProfile] = await db
       .update(profiles)
-      .set({ passwordHash: hashPassword(newPassword), updatedAt: new Date() })
-      .where(eq(profiles.id, profile.id));
+      .set({
+        passwordHash: hashPassword(newPassword),
+        inviteToken: null,
+        inviteExpiresAt: null,
+        resetToken: null,
+        resetExpiresAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(profiles.id, profile.id))
+      .returning();
+
+    if (updatedProfile) {
+      issueSessionForProfile(req, res, updatedProfile);
+    }
 
     await db.insert(auditLogs).values({
       tenantId: profile.tenantId,

@@ -10,8 +10,11 @@ import {
   CreditCard,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   FileText,
   HardDrive,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -104,17 +107,22 @@ interface PlanOption {
   description: string;
 }
 
+interface OfficeUserSummary {
+  id: number;
+  email: string;
+  username: string | null;
+  fullName: string;
+  phone: string;
+  role: string;
+  hasPassword: boolean;
+  inviteToken: string | null;
+  lastLoginAt: string | null;
+}
+
 interface CustomerProfileDetail {
   customer: Tenant;
-  ownerProfile: {
-    id: number;
-    email: string;
-    username: string | null;
-    fullName: string;
-    phone: string;
-    inviteToken: string | null;
-    lastLoginAt: string | null;
-  } | null;
+  ownerProfile: OfficeUserSummary | null;
+  users?: OfficeUserSummary[];
   storageUsage: { usedBytes: number; documentCount: number };
   subscriptions: Subscription[];
   payments: PaymentRecord[];
@@ -185,6 +193,19 @@ export function AdminDashboard({
   const [showReminderModal, setShowReminderModal] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EnrichedCustomer | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [passwordTarget, setPasswordTarget] = useState<{
+    profileId?: number;
+    tenantId: number;
+    label: string;
+    email: string;
+  } | null>(null);
+  const [targetPwdForm, setTargetPwdForm] = useState({
+    newPassword: '',
+    confirmPassword: '',
+    showNew: false,
+    showConfirm: false,
+    saving: false,
+  });
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -518,19 +539,101 @@ export function AdminDashboard({
   }
 
   // Admin password change
-  const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '' });
+  const [pwdForm, setPwdForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+    showCurrent: false,
+    showNew: false,
+    showConfirm: false,
+    saving: false,
+  });
   async function handleAdminPasswordChange(e: React.FormEvent) {
     e.preventDefault();
+    if (pwdForm.newPassword.length < 8) {
+      notify('error', 'New password must be at least 8 characters.');
+      return;
+    }
+    if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+      notify('error', 'New password and confirmation do not match.');
+      return;
+    }
+    setPwdForm((p) => ({ ...p, saving: true }));
     try {
       await apiFetch('/api/auth/change-password', {
         method: 'POST',
-        body: JSON.stringify(pwdForm),
+        body: JSON.stringify({
+          currentPassword: pwdForm.currentPassword,
+          newPassword: pwdForm.newPassword,
+          confirmPassword: pwdForm.confirmPassword,
+        }),
       });
-      setPwdForm({ currentPassword: '', newPassword: '' });
+      setPwdForm({
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+        showCurrent: false,
+        showNew: false,
+        showConfirm: false,
+        saving: false,
+      });
       notify('success', 'Super Admin password updated.');
       await onRefreshSession();
     } catch (err: unknown) {
+      setPwdForm((p) => ({ ...p, saving: false }));
       notify('error', err instanceof Error ? err.message : 'Failed to update password.');
+    }
+  }
+
+  function openUserPasswordModal(target: {
+    profileId?: number;
+    tenantId: number;
+    label: string;
+    email: string;
+  }) {
+    setPasswordTarget(target);
+    setTargetPwdForm({
+      newPassword: '',
+      confirmPassword: '',
+      showNew: false,
+      showConfirm: false,
+      saving: false,
+    });
+  }
+
+  async function handleAdminChangeTargetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!passwordTarget) return;
+    if (targetPwdForm.newPassword.length < 8) {
+      notify('error', 'New password must be at least 8 characters.');
+      return;
+    }
+    if (targetPwdForm.newPassword !== targetPwdForm.confirmPassword) {
+      notify('error', 'New password and confirmation do not match.');
+      return;
+    }
+    setTargetPwdForm((p) => ({ ...p, saving: true }));
+    try {
+      const endpoint = passwordTarget.profileId
+        ? `/api/admin/users/${passwordTarget.profileId}/password`
+        : `/api/admin/customers/${passwordTarget.tenantId}/password`;
+      const res = await apiFetch<{ message: string }>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({
+          newPassword: targetPwdForm.newPassword,
+          confirmPassword: targetPwdForm.confirmPassword,
+        }),
+      });
+      notify('success', res.message || `Password updated for ${passwordTarget.email}.`);
+      const reopenedTenantId = selectedCustomerId;
+      setPasswordTarget(null);
+      if (reopenedTenantId) {
+        await openCustomerProfile(reopenedTenantId);
+      }
+      await loadAll();
+    } catch (err: unknown) {
+      setTargetPwdForm((p) => ({ ...p, saving: false }));
+      notify('error', err instanceof Error ? err.message : 'Failed to update user password.');
     }
   }
 
@@ -961,6 +1064,20 @@ export function AdminDashboard({
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() =>
+                                    openUserPasswordModal({
+                                      tenantId: c.id,
+                                      label: c.officeName,
+                                      email: c.email,
+                                    })
+                                  }
+                                  className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-[#0B192C] dark:hover:text-[#C59B38] border border-slate-200 dark:border-slate-700 rounded-md cursor-pointer"
+                                  title="Change user password"
+                                >
+                                  <KeyRound className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => setShowPaymentModal(c.id)}
                                   className="px-2.5 py-1.5 text-xs font-medium bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] rounded-md hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
                                 >
@@ -1236,32 +1353,76 @@ export function AdminDashboard({
                     <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                       Current Password (if already set)
                     </label>
-                    <input
-                      type="password"
-                      value={pwdForm.currentPassword}
-                      onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
-                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0B192C] dark:focus:border-[#C59B38]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={pwdForm.showCurrent ? 'text' : 'password'}
+                        value={pwdForm.currentPassword}
+                        onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
+                        className="w-full px-3 py-2 pr-9 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0B192C] dark:focus:border-[#C59B38]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPwdForm((p) => ({ ...p, showCurrent: !p.showCurrent }))}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        aria-label="Toggle current password visibility"
+                      >
+                        {pwdForm.showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                       New Password (min. 8 characters)
                     </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={8}
-                      value={pwdForm.newPassword}
-                      onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
-                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0B192C] dark:focus:border-[#C59B38]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={pwdForm.showNew ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        value={pwdForm.newPassword}
+                        onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
+                        className="w-full px-3 py-2 pr-9 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0B192C] dark:focus:border-[#C59B38]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPwdForm((p) => ({ ...p, showNew: !p.showNew }))}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        aria-label="Toggle new password visibility"
+                      >
+                        {pwdForm.showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                      Confirm New Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={pwdForm.showConfirm ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        value={pwdForm.confirmPassword}
+                        onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
+                        className="w-full px-3 py-2 pr-9 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0B192C] dark:focus:border-[#C59B38]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPwdForm((p) => ({ ...p, showConfirm: !p.showConfirm }))}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        aria-label="Toggle confirm password visibility"
+                      >
+                        {pwdForm.showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg cursor-pointer"
+                    disabled={pwdForm.saving}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
                   >
                     <Lock className="w-3.5 h-3.5" />
-                    <span>Update Super Admin Password</span>
+                    <span>{pwdForm.saving ? 'Updating...' : 'Update Super Admin Password'}</span>
                   </button>
                 </form>
               </div>
@@ -1384,6 +1545,21 @@ export function AdminDashboard({
                 </button>
                 <button
                   type="button"
+                  onClick={() =>
+                    openUserPasswordModal({
+                      profileId: customerDetail.ownerProfile?.id,
+                      tenantId: customerDetail.customer.id,
+                      label: customerDetail.ownerProfile?.fullName || customerDetail.customer.officeName,
+                      email: customerDetail.ownerProfile?.email || customerDetail.customer.email,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-[#C59B38]" />
+                  <span>Change Password</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowReminderModal(customerDetail.customer.id)}
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-amber-300 dark:border-amber-700/60 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 rounded-lg cursor-pointer"
                 >
@@ -1420,6 +1596,21 @@ export function AdminDashboard({
                     · Email: <span className="font-mono">{customerDetail.ownerProfile.email}</span>
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openUserPasswordModal({
+                          profileId: customerDetail.ownerProfile!.id,
+                          tenantId: customerDetail.customer.id,
+                          label: customerDetail.ownerProfile!.fullName,
+                          email: customerDetail.ownerProfile!.email,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] rounded-md cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>Set / Change Owner Password</span>
+                    </button>
                     {customerDetail.ownerProfile.inviteToken && (
                       <button
                         type="button"
@@ -1451,6 +1642,54 @@ export function AdminDashboard({
                     >
                       Generate New Invite Link
                     </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Office Users & Passwords */}
+              {customerDetail.users && customerDetail.users.length > 0 && (
+                <div>
+                  <h3 className="text-sm font-semibold text-[#0B192C] dark:text-slate-100 mb-2">
+                    Office Users ({customerDetail.users.length})
+                  </h3>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
+                    {customerDetail.users.map((u) => (
+                      <div
+                        key={u.id}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-[#0B192C] dark:text-slate-100 truncate">
+                              {u.fullName}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono text-slate-600 dark:text-slate-300">
+                              {u.role}
+                            </span>
+                          </div>
+                          <div className="text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                            {u.email}
+                            {u.username ? ` · @${u.username}` : ''} ·{' '}
+                            {u.hasPassword ? 'Password active' : 'No password set'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openUserPasswordModal({
+                              profileId: u.id,
+                              tenantId: customerDetail.customer.id,
+                              label: u.fullName,
+                              email: u.email,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md shrink-0 cursor-pointer"
+                        >
+                          <KeyRound className="w-3 h-3 text-[#C59B38]" />
+                          <span>Change Password</span>
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -2151,6 +2390,107 @@ export function AdminDashboard({
                 Delete Permanently
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Set / Change User Password Modal */}
+      {passwordTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 dark:bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0F1C2E] rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-md p-6">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h2 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+                  Set / Change User Password
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  {passwordTarget.label} · <span className="font-mono">{passwordTarget.email}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleAdminChangeTargetPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                  New Password (min. 8 characters)
+                </label>
+                <div className="relative">
+                  <input
+                    type={targetPwdForm.showNew ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoFocus
+                    value={targetPwdForm.newPassword}
+                    onChange={(e) =>
+                      setTargetPwdForm((p) => ({ ...p, newPassword: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 pr-9 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0B192C] dark:focus:border-[#C59B38]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setTargetPwdForm((p) => ({ ...p, showNew: !p.showNew }))}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {targetPwdForm.showNew ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                  Confirm New Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={targetPwdForm.showConfirm ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    value={targetPwdForm.confirmPassword}
+                    onChange={(e) =>
+                      setTargetPwdForm((p) => ({ ...p, confirmPassword: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 pr-9 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#0B192C] dark:focus:border-[#C59B38]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setTargetPwdForm((p) => ({ ...p, showConfirm: !p.showConfirm }))}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {targetPwdForm.showConfirm ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setPasswordTarget(null)}
+                  className="px-4 py-2 text-xs border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={targetPwdForm.saving}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] rounded-lg disabled:opacity-50 cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>{targetPwdForm.saving ? 'Saving...' : 'Save Password'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
