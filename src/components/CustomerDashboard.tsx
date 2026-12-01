@@ -55,6 +55,7 @@ import {
   hasDuplicateFolderName,
 } from '../lib/folderTree';
 import { formatBytes, formatCurrency, formatDate, formatDateTime } from '../lib/format';
+import { type CustomerMenuId, normalizeHiddenMenus } from '../lib/customerMenus';
 import { ThemeToggleButton, useTheme } from '../lib/theme';
 import type {
   AuthSessionData,
@@ -137,6 +138,7 @@ interface DashboardPayload {
   subscription: Subscription | null;
   isWriteBlocked: boolean;
   blockReason: string | null;
+  hiddenMenus?: CustomerMenuId[];
 }
 
 interface StorageBreakdown {
@@ -180,13 +182,6 @@ export function CustomerDashboard({
 
   const [nav, setNav] = useState<CustomerNav>(getInitialCustomerNav);
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  useEffect(() => {
-    const targetHash = `#${nav}`;
-    if (window.location.hash !== targetHash) {
-      window.history.replaceState(null, '', targetHash);
-    }
-  }, [nav]);
 
   const [dash, setDash] = useState<DashboardPayload | null>(null);
   const [docs, setDocs] = useState<DocumentItem[]>([]);
@@ -396,15 +391,80 @@ export function CustomerDashboard({
     }
   }, [nav, searchScope, searchQuery]);
 
+  const hiddenMenuSet = useMemo(
+    () =>
+      new Set<CustomerMenuId>(
+        normalizeHiddenMenus(dash?.hiddenMenus ?? session.tenant?.hiddenMenus),
+      ),
+    [dash?.hiddenMenus, session.tenant?.hiddenMenus],
+  );
+  const isMenuVisible = useCallback(
+    (id: CustomerMenuId) => !hiddenMenuSet.has(id),
+    [hiddenMenuSet],
+  );
+
+  const navItems: Array<{
+    id: CustomerNav;
+    label: string;
+    icon: typeof LayoutDashboard;
+    count?: number;
+  }> = useMemo(
+    () => [
+      { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
+      { id: 'documents', label: t.nav.myDocuments, icon: FileText, count: dash?.counts.totalActive },
+      { id: 'upload', label: t.nav.uploadDocuments, icon: UploadCloud },
+      { id: 'not_started', label: t.nav.notStarted, icon: CircleDashed, count: dash?.counts.notStarted },
+      { id: 'in_progress', label: t.nav.inProgress, icon: Clock, count: dash?.counts.inProgress },
+      { id: 'completed', label: t.nav.completed, icon: CheckCircle2, count: dash?.counts.completed },
+      { id: 'folders', label: t.nav.foldersCategories, icon: FolderOpen },
+      { id: 'search', label: t.nav.searchArchive, icon: Search },
+      { id: 'recent', label: t.nav.recentDocuments, icon: Clock },
+      { id: 'favorites', label: t.nav.favorites, icon: Star, count: dash?.counts.favorites },
+      { id: 'trash', label: t.nav.trash, icon: Trash2, count: dash?.counts.trashed },
+      { id: 'storage', label: t.nav.storageUsage, icon: HardDrive },
+      { id: 'subscription', label: t.nav.subscription, icon: CreditCard },
+      { id: 'settings', label: t.nav.settings, icon: Settings },
+    ],
+    [t, dash],
+  );
+
+  const visibleNavItems = useMemo(
+    () => navItems.filter((item) => !hiddenMenuSet.has(item.id)),
+    [navItems, hiddenMenuSet],
+  );
+  const allMenusHidden = visibleNavItems.length === 0;
+  const isCurrentNavHidden = hiddenMenuSet.has(nav);
+
+  useEffect(() => {
+    if (allMenusHidden) {
+      if (window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      return;
+    }
+    if (hiddenMenuSet.has(nav)) {
+      const fallback =
+        visibleNavItems.find((i) => i.id === 'dashboard')?.id ?? visibleNavItems[0].id;
+      setNav(fallback);
+      return;
+    }
+    const targetHash = `#${nav}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }, [allMenusHidden, hiddenMenuSet, nav, visibleNavItems]);
+
   useEffect(() => {
     loadDashboard().catch(() => {});
   }, [loadDashboard]);
 
   useEffect(() => {
+    if (allMenusHidden || isCurrentNavHidden) return;
     loadViewFolders();
-  }, [loadViewFolders]);
+  }, [allMenusHidden, isCurrentNavHidden, loadViewFolders]);
 
   useEffect(() => {
+    if (allMenusHidden || isCurrentNavHidden) return;
     if (
       ['documents', 'not_started', 'in_progress', 'completed', 'search', 'recent', 'favorites', 'trash'].includes(
         nav,
@@ -428,20 +488,30 @@ export function CustomerDashboard({
         .then((d) => setOfficeUsers(d.users))
         .catch(() => {});
     }
-  }, [nav, loadDocuments, session.profile.role]);
+  }, [allMenusHidden, isCurrentNavHidden, nav, loadDocuments, session.profile.role]);
 
   const refreshWorkspace = useCallback(async () => {
     await loadDashboard();
-    await loadViewFolders();
-    if (
-      ['documents', 'not_started', 'in_progress', 'completed', 'search', 'recent', 'favorites', 'trash'].includes(
-        nav,
-      )
-    ) {
-      await loadDocuments();
+    if (!allMenusHidden && !isCurrentNavHidden) {
+      await loadViewFolders();
+      if (
+        ['documents', 'not_started', 'in_progress', 'completed', 'search', 'recent', 'favorites', 'trash'].includes(
+          nav,
+        )
+      ) {
+        await loadDocuments();
+      }
     }
     await onRefreshSession();
-  }, [loadDashboard, loadViewFolders, loadDocuments, nav, onRefreshSession]);
+  }, [
+    allMenusHidden,
+    isCurrentNavHidden,
+    loadDashboard,
+    loadViewFolders,
+    loadDocuments,
+    nav,
+    onRefreshSession,
+  ]);
 
   function toggleSelectDoc(id: number) {
     setSelectedDocIds((prev) =>
@@ -836,27 +906,6 @@ export function CustomerDashboard({
     }
   }
 
-  const navItems: Array<{
-    id: CustomerNav;
-    label: string;
-    icon: typeof LayoutDashboard;
-    count?: number;
-  }> = [
-    { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-    { id: 'documents', label: t.nav.myDocuments, icon: FileText, count: dash?.counts.totalActive },
-    { id: 'upload', label: t.nav.uploadDocuments, icon: UploadCloud },
-    { id: 'not_started', label: t.nav.notStarted, icon: CircleDashed, count: dash?.counts.notStarted },
-    { id: 'in_progress', label: t.nav.inProgress, icon: Clock, count: dash?.counts.inProgress },
-    { id: 'completed', label: t.nav.completed, icon: CheckCircle2, count: dash?.counts.completed },
-    { id: 'folders', label: t.nav.foldersCategories, icon: FolderOpen },
-    { id: 'search', label: t.nav.searchArchive, icon: Search },
-    { id: 'recent', label: t.nav.recentDocuments, icon: Clock },
-    { id: 'favorites', label: t.nav.favorites, icon: Star, count: dash?.counts.favorites },
-    { id: 'trash', label: t.nav.trash, icon: Trash2, count: dash?.counts.trashed },
-    { id: 'storage', label: t.nav.storageUsage, icon: HardDrive },
-    { id: 'subscription', label: t.nav.subscription, icon: CreditCard },
-    { id: 'settings', label: t.nav.settings, icon: Settings },
-  ];
 
   const storagePct = dash?.storage.usagePercent ?? 0;
   const isDocumentListView = [
@@ -939,56 +988,64 @@ export function CustomerDashboard({
           </button>
         </div>
 
-        <div className="px-4 pt-4 pb-2">
-          <button
-            type="button"
-            onClick={() => {
-              setNav('upload');
-              setMobileOpen(false);
-            }}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#C59B38] text-[#0B192C] text-xs font-bold rounded-lg hover:bg-[#d5aa44] transition-colors cursor-pointer"
-          >
-            <UploadCloud className="w-4 h-4" />
-            <span>{t.actions.uploadFiles}</span>
-          </button>
-        </div>
+        {isMenuVisible('upload') && (
+          <div className="px-4 pt-4 pb-2">
+            <button
+              type="button"
+              onClick={() => {
+                setNav('upload');
+                setMobileOpen(false);
+              }}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#C59B38] text-[#0B192C] text-xs font-bold rounded-lg hover:bg-[#d5aa44] transition-colors cursor-pointer"
+            >
+              <UploadCloud className="w-4 h-4" />
+              <span>{t.actions.uploadFiles}</span>
+            </button>
+          </div>
+        )}
 
         <nav className="flex-1 px-3 py-2 space-y-0.5 overflow-y-auto">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = nav === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setNav(item.id);
-                  setPage(1);
-                  setSelectedDocIds([]);
-                  setMobileOpen(false);
-                }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-white/12 text-white'
-                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#C59B38]' : ''}`} />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.count !== undefined && (
-                  <span className="font-mono tabular-nums text-[11px] text-slate-400">
-                    {item.count}
+          {visibleNavItems.length === 0 ? (
+            <div className="px-3 py-6 text-center text-xs text-slate-400">
+              All workspace menus are currently hidden by your administrator.
+            </div>
+          ) : (
+            visibleNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = nav === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setNav(item.id);
+                    setPage(1);
+                    setSelectedDocIds([]);
+                    setMobileOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-white/12 text-white'
+                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#C59B38]' : ''}`} />
+                    <span className="truncate">{item.label}</span>
                   </span>
-                )}
-              </button>
-            );
-          })}
+                  {item.count !== undefined && (
+                    <span className="font-mono tabular-nums text-[11px] text-slate-400">
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })
+          )}
         </nav>
 
         {/* Storage Usage Indicator in Sidebar */}
-        {dash && (
+        {dash && isMenuVisible('storage') && (
           <div className="px-4 py-3 border-t border-white/10">
             <button
               type="button"
@@ -1043,46 +1100,68 @@ export function CustomerDashboard({
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setPage(1);
-                  if (!isDocumentListView && e.target.value.trim()) {
-                    setNav('search');
-                  }
-                }}
-                placeholder={t.actions.searchPlaceholder}
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#0B1524] text-[#0B192C] dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:bg-white dark:focus:bg-[#0A1422] focus:border-[#0B192C] dark:focus:border-[#C59B38]"
-              />
-            </div>
+            {!allMenusHidden && (isMenuVisible('search') || isDocumentListView) && (
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPage(1);
+                    if (!isDocumentListView && e.target.value.trim() && isMenuVisible('search')) {
+                      setNav('search');
+                    }
+                  }}
+                  placeholder={t.actions.searchPlaceholder}
+                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#0B1524] text-[#0B192C] dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:bg-white dark:focus:bg-[#0A1422] focus:border-[#0B192C] dark:focus:border-[#C59B38]"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <ThemeToggleButton compact />
 
-            <button
-              type="button"
-              onClick={() => setNav('settings')}
-              title="Configure session timeout"
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded-lg cursor-pointer whitespace-nowrap ${
-                remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 30
-                  ? 'border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 text-[#C59B38]" />
-              <span className="font-mono tabular-nums">
-                {session.profile.sessionTimeoutSeconds === 0
-                  ? 'No timeout'
-                  : remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 60
-                    ? `${remainingSeconds}s`
-                    : formatTimeoutLabel(session.profile.sessionTimeoutSeconds)}
+            {isMenuVisible('settings') ? (
+              <button
+                type="button"
+                onClick={() => setNav('settings')}
+                title="Configure session timeout"
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded-lg cursor-pointer whitespace-nowrap ${
+                  remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 30
+                    ? 'border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 text-[#C59B38]" />
+                <span className="font-mono tabular-nums">
+                  {session.profile.sessionTimeoutSeconds === 0
+                    ? 'No timeout'
+                    : remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 60
+                      ? `${remainingSeconds}s`
+                      : formatTimeoutLabel(session.profile.sessionTimeoutSeconds)}
+                </span>
+              </button>
+            ) : (
+              <span
+                title="Session timeout"
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded-lg whitespace-nowrap ${
+                  remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 30
+                    ? 'border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 text-[#C59B38]" />
+                <span className="font-mono tabular-nums">
+                  {session.profile.sessionTimeoutSeconds === 0
+                    ? 'No timeout'
+                    : remainingSeconds !== null && remainingSeconds !== undefined && remainingSeconds <= 60
+                      ? `${remainingSeconds}s`
+                      : formatTimeoutLabel(session.profile.sessionTimeoutSeconds)}
+                </span>
               </span>
-            </button>
+            )}
 
             <select
               value={lang}
@@ -1095,14 +1174,16 @@ export function CustomerDashboard({
               <option value="ar">AR</option>
             </select>
 
-            <button
-              type="button"
-              onClick={() => setNav('upload')}
-              className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-xs font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer whitespace-nowrap"
-            >
-              <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
-              <span className="hidden sm:inline">{t.actions.uploadFiles}</span>
-            </button>
+            {isMenuVisible('upload') && (
+              <button
+                type="button"
+                onClick={() => setNav('upload')}
+                className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-xs font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer whitespace-nowrap"
+              >
+                <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
+                <span className="hidden sm:inline">{t.actions.uploadFiles}</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -1116,18 +1197,20 @@ export function CustomerDashboard({
                 remain safely preserved.
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setNav('subscription')}
-              className="text-xs font-semibold text-red-900 dark:text-red-200 underline cursor-pointer"
-            >
-              View Billing Status
-            </button>
+            {isMenuVisible('subscription') && (
+              <button
+                type="button"
+                onClick={() => setNav('subscription')}
+                className="text-xs font-semibold text-red-900 dark:text-red-200 underline cursor-pointer"
+              >
+                View Billing Status
+              </button>
+            )}
           </div>
         )}
 
         {/* Storage 80% / 90% / 100% Warning Banner */}
-        {dash && dash.storage.alertLevel !== 'normal' && (
+        {dash && dash.storage.alertLevel !== 'normal' && isMenuVisible('storage') && (
           <div
             className={`border-b px-6 py-2.5 flex items-center justify-between text-xs ${
               dash.storage.alertLevel === 'full_100'
@@ -1174,6 +1257,36 @@ export function CustomerDashboard({
         )}
 
         <main className="flex-1 p-5 sm:p-6 space-y-6 overflow-y-auto">
+          {allMenusHidden ? (
+            <div className="max-w-lg mx-auto mt-12 bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-4">
+              <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0B192C] dark:text-[#C59B38] flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="text-lg font-bold text-[#0B192C] dark:text-slate-100">
+                  Workspace Menus Hidden
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Your platform administrator has temporarily hidden all workspace menus for{' '}
+                  <span className="font-semibold text-[#0B192C] dark:text-slate-200">
+                    {session.tenant?.officeName || 'this office'}
+                  </span>
+                  . Please contact support if you need access restored.
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => refreshWorkspace()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Refresh Access</span>
+                </button>
+              </div>
+            </div>
+          ) : !isCurrentNavHidden && (
+            <>
           {/* 1. DASHBOARD OVERVIEW */}
           {nav === 'dashboard' && dash && (
             <div className="space-y-6">
@@ -1188,22 +1301,26 @@ export function CustomerDashboard({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setNav('upload')}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
-                  >
-                    <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
-                    <span>{t.actions.uploadFiles}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNav('folders')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0B192C] dark:text-slate-200 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <FolderPlus className="w-4 h-4" />
-                    <span>{t.actions.newFolder}</span>
-                  </button>
+                  {isMenuVisible('upload') && (
+                    <button
+                      type="button"
+                      onClick={() => setNav('upload')}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
+                    >
+                      <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
+                      <span>{t.actions.uploadFiles}</span>
+                    </button>
+                  )}
+                  {isMenuVisible('folders') && (
+                    <button
+                      type="button"
+                      onClick={() => setNav('folders')}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0B192C] dark:text-slate-200 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <FolderPlus className="w-4 h-4" />
+                      <span>{t.actions.newFolder}</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1211,8 +1328,13 @@ export function CustomerDashboard({
               <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
                 <button
                   type="button"
-                  onClick={() => setNav('documents')}
-                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer"
+                  disabled={!isMenuVisible('documents')}
+                  onClick={() => isMenuVisible('documents') && setNav('documents')}
+                  className={`bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left transition-colors ${
+                    isMenuVisible('documents')
+                      ? 'hover:border-[#0B192C] dark:hover:border-[#C59B38] cursor-pointer'
+                      : 'cursor-default'
+                  }`}
                 >
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     {t.labels.totalDocuments}
@@ -1223,8 +1345,13 @@ export function CustomerDashboard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setNav('not_started')}
-                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer"
+                  disabled={!isMenuVisible('not_started')}
+                  onClick={() => isMenuVisible('not_started') && setNav('not_started')}
+                  className={`bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left transition-colors ${
+                    isMenuVisible('not_started')
+                      ? 'hover:border-[#0B192C] dark:hover:border-[#C59B38] cursor-pointer'
+                      : 'cursor-default'
+                  }`}
                 >
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     {t.statuses.not_started}
@@ -1235,8 +1362,13 @@ export function CustomerDashboard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setNav('in_progress')}
-                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer"
+                  disabled={!isMenuVisible('in_progress')}
+                  onClick={() => isMenuVisible('in_progress') && setNav('in_progress')}
+                  className={`bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left transition-colors ${
+                    isMenuVisible('in_progress')
+                      ? 'hover:border-[#0B192C] dark:hover:border-[#C59B38] cursor-pointer'
+                      : 'cursor-default'
+                  }`}
                 >
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     {t.statuses.in_progress}
@@ -1247,8 +1379,13 @@ export function CustomerDashboard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setNav('completed')}
-                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer"
+                  disabled={!isMenuVisible('completed')}
+                  onClick={() => isMenuVisible('completed') && setNav('completed')}
+                  className={`bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left transition-colors ${
+                    isMenuVisible('completed')
+                      ? 'hover:border-[#0B192C] dark:hover:border-[#C59B38] cursor-pointer'
+                      : 'cursor-default'
+                  }`}
                 >
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     {t.statuses.completed}
@@ -1257,21 +1394,23 @@ export function CustomerDashboard({
                     {dash.counts.completed}
                   </div>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setNav('storage')}
-                  className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer col-span-2 lg:col-span-1"
-                >
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {t.labels.storageUsed}
-                  </div>
-                  <div className="mt-1.5 text-lg font-bold font-mono tabular-nums text-[#0B192C] dark:text-slate-100">
-                    {formatBytes(dash.storage.usedBytes)}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                    of {formatBytes(dash.storage.limitBytes)} ({dash.storage.usagePercent}%)
-                  </div>
-                </button>
+                {isMenuVisible('storage') && (
+                  <button
+                    type="button"
+                    onClick={() => setNav('storage')}
+                    className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-left hover:border-[#0B192C] dark:hover:border-[#C59B38] transition-colors cursor-pointer col-span-2 lg:col-span-1"
+                  >
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {t.labels.storageUsed}
+                    </div>
+                    <div className="mt-1.5 text-lg font-bold font-mono tabular-nums text-[#0B192C] dark:text-slate-100">
+                      {formatBytes(dash.storage.usedBytes)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      of {formatBytes(dash.storage.limitBytes)} ({dash.storage.usagePercent}%)
+                    </div>
+                  </button>
+                )}
               </div>
 
               {/* Quick Folder Strip + Recent Documents */}
@@ -1281,13 +1420,15 @@ export function CustomerDashboard({
                     <h2 className="text-sm font-semibold text-[#0B192C] dark:text-slate-100">
                       {t.nav.recentDocuments}
                     </h2>
-                    <button
-                      type="button"
-                      onClick={() => setNav('documents')}
-                      className="text-xs font-medium text-[#0B192C] dark:text-[#C59B38] hover:underline cursor-pointer"
-                    >
-                      View All
-                    </button>
+                    {isMenuVisible('documents') && (
+                      <button
+                        type="button"
+                        onClick={() => setNav('documents')}
+                        className="text-xs font-medium text-[#0B192C] dark:text-[#C59B38] hover:underline cursor-pointer"
+                      >
+                        View All
+                      </button>
+                    )}
                   </div>
                   <div className="divide-y divide-slate-100 dark:divide-slate-800">
                     {dash.recentDocuments.map((doc) => (
@@ -1342,13 +1483,15 @@ export function CustomerDashboard({
                       <h2 className="text-sm font-semibold text-[#0B192C] dark:text-slate-100">
                         Folders
                       </h2>
-                      <button
-                        type="button"
-                        onClick={() => setNav('folders')}
-                        className="text-xs text-[#0B192C] dark:text-[#C59B38] hover:underline cursor-pointer"
-                      >
-                        Manage
-                      </button>
+                      {isMenuVisible('folders') && (
+                        <button
+                          type="button"
+                          onClick={() => setNav('folders')}
+                          className="text-xs text-[#0B192C] dark:text-[#C59B38] hover:underline cursor-pointer"
+                        >
+                          Manage
+                        </button>
+                      )}
                     </div>
                     <div className="space-y-1.5">
                       {folderTreeNodes
@@ -1358,11 +1501,17 @@ export function CustomerDashboard({
                           <button
                             key={f.id}
                             type="button"
+                            disabled={!isMenuVisible('documents')}
                             onClick={() => {
+                              if (!isMenuVisible('documents')) return;
                               setSelectedFolderId(f.id);
                               setNav('documents');
                             }}
-                            className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0B192C] dark:hover:border-[#C59B38] flex items-center justify-between gap-2 text-xs cursor-pointer"
+                            className={`w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs ${
+                              isMenuVisible('documents')
+                                ? 'hover:border-[#0B192C] dark:hover:border-[#C59B38] cursor-pointer'
+                                : 'cursor-default'
+                            }`}
                           >
                             <span className="flex items-center gap-2 font-medium text-[#0B192C] dark:text-slate-100 truncate">
                               <Folder
@@ -1424,14 +1573,16 @@ export function CustomerDashboard({
               </div>
 
               {/* Document Storage Consumption Trends Widget */}
-              <div className="mt-6">
-                <StorageTrendWidget
-                  endpoint="/api/tenant/storage/trends"
-                  title="Storage Consumption Trends"
-                  subtitle="Track historical storage consumption, file growth, and quota velocity across your office vault"
-                  onUploadClick={() => setNav('upload')}
-                />
-              </div>
+              {isMenuVisible('storage') && (
+                <div className="mt-6">
+                  <StorageTrendWidget
+                    endpoint="/api/tenant/storage/trends"
+                    title="Storage Consumption Trends"
+                    subtitle="Track historical storage consumption, file growth, and quota velocity across your office vault"
+                    onUploadClick={isMenuVisible('upload') ? () => setNav('upload') : undefined}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -1522,18 +1673,20 @@ export function CustomerDashboard({
                           <FolderPlus className="w-3.5 h-3.5 text-[#C59B38]" />
                           <span>New Subfolder</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFolderFavorite(selectedFolderObj.id)}
-                          className={`p-1.5 border rounded-md cursor-pointer ${
-                            selectedFolderObj.isFavorite
-                              ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
-                              : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-                          }`}
-                          title="Favorite folder"
-                        >
-                          <Star className={`w-3.5 h-3.5 ${selectedFolderObj.isFavorite ? 'fill-current' : ''}`} />
-                        </button>
+                        {isMenuVisible('favorites') && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFolderFavorite(selectedFolderObj.id)}
+                            className={`p-1.5 border rounded-md cursor-pointer ${
+                              selectedFolderObj.isFavorite
+                                ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                            title="Favorite folder"
+                          >
+                            <Star className={`w-3.5 h-3.5 ${selectedFolderObj.isFavorite ? 'fill-current' : ''}`} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEditFolderModal(selectedFolderObj)}
@@ -1841,18 +1994,20 @@ export function CustomerDashboard({
                           </div>
                         </button>
                         <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleFolderFavorite(sub.id)}
-                            className={`p-1 rounded cursor-pointer ${
-                              sub.isFavorite
-                                ? 'text-[#C59B38]'
-                                : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-                            }`}
-                            title="Favorite folder"
-                          >
-                            <Star className={`w-3.5 h-3.5 ${sub.isFavorite ? 'fill-current' : ''}`} />
-                          </button>
+                          {isMenuVisible('favorites') && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFolderFavorite(sub.id)}
+                              className={`p-1 rounded cursor-pointer ${
+                                sub.isFavorite
+                                  ? 'text-[#C59B38]'
+                                  : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                              }`}
+                              title="Favorite folder"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${sub.isFavorite ? 'fill-current' : ''}`} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditFolderModal(sub)}
@@ -1962,11 +2117,15 @@ export function CustomerDashboard({
                         >
                           <button
                             type="button"
+                            disabled={!isMenuVisible('documents')}
                             onClick={() => {
+                              if (!isMenuVisible('documents')) return;
                               setSelectedFolderId(f.id);
                               setNav('documents');
                             }}
-                            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                            className={`flex items-center gap-2.5 min-w-0 text-left ${
+                              isMenuVisible('documents') ? 'cursor-pointer' : 'cursor-default'
+                            }`}
                           >
                             <Folder
                               className="w-4 h-4 shrink-0"
@@ -1984,18 +2143,20 @@ export function CustomerDashboard({
                             </div>
                           </button>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleFolderFavorite(f.id)}
-                              className={`p-1.5 border rounded cursor-pointer ${
-                                f.isFavorite
-                                  ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
-                                  : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                              }`}
-                              title="Favorite folder"
-                            >
-                              <Star className={`w-3.5 h-3.5 ${f.isFavorite ? 'fill-current' : ''}`} />
-                            </button>
+                            {isMenuVisible('favorites') && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleFolderFavorite(f.id)}
+                                className={`p-1.5 border rounded cursor-pointer ${
+                                  f.isFavorite
+                                    ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
+                                    : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                }`}
+                                title="Favorite folder"
+                              >
+                                <Star className={`w-3.5 h-3.5 ${f.isFavorite ? 'fill-current' : ''}`} />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleArchiveFolder(f.id, !f.isArchived)}
@@ -2148,7 +2309,7 @@ export function CustomerDashboard({
                     <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100">
                       {t.labels.emptyVault}
                     </div>
-                    {nav !== 'trash' && (
+                    {nav !== 'trash' && isMenuVisible('upload') && (
                       <button
                         type="button"
                         onClick={() => setNav('upload')}
@@ -2252,18 +2413,20 @@ export function CustomerDashboard({
                                 >
                                   <Download className="w-3.5 h-3.5" />
                                 </a>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleFav(doc.id)}
-                                  className={`p-1.5 border rounded cursor-pointer ${
-                                    doc.isFavorite
-                                      ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
-                                      : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                  }`}
-                                  title="Favorite"
-                                >
-                                  <Star className={`w-3.5 h-3.5 ${doc.isFavorite ? 'fill-current' : ''}`} />
-                                </button>
+                                {isMenuVisible('favorites') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleFav(doc.id)}
+                                    className={`p-1.5 border rounded cursor-pointer ${
+                                      doc.isFavorite
+                                        ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
+                                        : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                    }`}
+                                    title="Favorite"
+                                  >
+                                    <Star className={`w-3.5 h-3.5 ${doc.isFavorite ? 'fill-current' : ''}`} />
+                                  </button>
+                                )}
                                 {nav !== 'trash' ? (
                                   <>
                                     <button
@@ -2376,20 +2539,22 @@ export function CustomerDashboard({
                           >
                             <Download className="w-3.5 h-3.5" />
                           </a>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleFav(doc.id)}
-                            className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                            title="Favorite"
-                          >
-                            <Star
-                              className={`w-3.5 h-3.5 ${
-                                doc.isFavorite
-                                  ? 'fill-[#C59B38] text-[#C59B38]'
-                                  : 'text-slate-500 dark:text-slate-400'
-                              }`}
-                            />
-                          </button>
+                          {isMenuVisible('favorites') && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFav(doc.id)}
+                              className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              title="Favorite"
+                            >
+                              <Star
+                                className={`w-3.5 h-3.5 ${
+                                  doc.isFavorite
+                                    ? 'fill-[#C59B38] text-[#C59B38]'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              />
+                            </button>
+                          )}
                           {nav !== 'trash' ? (
                             <>
                               <button
@@ -2669,11 +2834,15 @@ export function CustomerDashboard({
                           )}
                           <button
                             type="button"
+                            disabled={!isMenuVisible('documents')}
                             onClick={() => {
+                              if (!isMenuVisible('documents')) return;
                               setSelectedFolderId(f.id);
                               setNav('documents');
                             }}
-                            className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer"
+                            className={`flex items-center gap-2 text-left min-w-0 flex-1 ${
+                              isMenuVisible('documents') ? 'cursor-pointer' : 'cursor-default'
+                            }`}
                           >
                             <Folder
                               className="w-4 h-4 shrink-0"
@@ -2705,18 +2874,20 @@ export function CustomerDashboard({
                               <FolderPlus className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => handleToggleFolderFavorite(f.id)}
-                            className={`p-1.5 border rounded cursor-pointer ${
-                              f.isFavorite
-                                ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
-                                : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                            title="Favorite folder"
-                          >
-                            <Star className={`w-3.5 h-3.5 ${f.isFavorite ? 'fill-current' : ''}`} />
-                          </button>
+                          {isMenuVisible('favorites') && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFolderFavorite(f.id)}
+                              className={`p-1.5 border rounded cursor-pointer ${
+                                f.isFavorite
+                                  ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                              title="Favorite folder"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${f.isFavorite ? 'fill-current' : ''}`} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditFolderModal(f)}
@@ -2787,11 +2958,15 @@ export function CustomerDashboard({
                     <button
                       key={c.id}
                       type="button"
+                      disabled={!isMenuVisible('documents')}
                       onClick={() => {
+                        if (!isMenuVisible('documents')) return;
                         setSelectedCategoryId(c.id);
                         setNav('documents');
                       }}
-                      className="w-full px-4 py-2.5 flex items-center justify-between text-xs hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                      className={`w-full px-4 py-2.5 flex items-center justify-between text-xs hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
+                        isMenuVisible('documents') ? 'cursor-pointer' : 'cursor-default'
+                      }`}
                     >
                       <span className="font-medium text-[#0B192C] dark:text-slate-100">{c.name}</span>
                       <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
@@ -2867,7 +3042,7 @@ export function CustomerDashboard({
                 endpoint="/api/tenant/storage/trends"
                 title="Vault Storage Consumption Trends"
                 subtitle="Timeline of stored document volume, periodic uploads, and quota threshold"
-                onUploadClick={() => setNav('upload')}
+                onUploadClick={isMenuVisible('upload') ? () => setNav('upload') : undefined}
               />
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -3320,6 +3495,8 @@ export function CustomerDashboard({
                 />
               </div>
             </div>
+          )}
+            </>
           )}
         </main>
       </div>

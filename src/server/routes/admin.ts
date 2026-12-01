@@ -25,6 +25,7 @@ import {
   hashPassword,
 } from '../security.ts';
 import { computeTenantStorageTrends } from '../storage-trends.ts';
+import { ALL_CUSTOMER_MENU_IDS, normalizeHiddenMenus } from '../../lib/customerMenus.ts';
 
 const router = Router();
 
@@ -265,6 +266,7 @@ router.get('/customers', async (req, res) => {
         const usage = usageMap.get(t.id) || { usedBytes: 0, documentCount: 0 };
         return {
           ...t,
+          hiddenMenus: normalizeHiddenMenus(t.hiddenMenus),
           subscription: sub,
           usedBytes: Number(usage.usedBytes || 0),
           documentCount: Number(usage.documentCount || 0),
@@ -580,7 +582,10 @@ router.get('/customers/:id', async (req, res) => {
       .limit(10);
 
     res.json({
-      customer: tenant,
+      customer: {
+        ...tenant,
+        hiddenMenus: normalizeHiddenMenus(tenant.hiddenMenus),
+      },
       ownerProfile,
       users,
       storageUsage: usage ?? { usedBytes: 0, documentCount: 0 },
@@ -686,10 +691,79 @@ router.patch('/customers/:id', async (req: AuthedRequest, res) => {
       ipAddress: req.ip || '',
     });
 
-    res.json({ customer: updated });
+    res.json({ customer: { ...updated, hiddenMenus: normalizeHiddenMenus(updated.hiddenMenus) } });
   } catch (err) {
     console.error('Update customer error:', err);
     res.status(500).json({ error: 'Failed to update customer details.' });
+  }
+});
+
+// Hide or show individual customer menus (or hide/show all at once)
+router.patch('/customers/:id/menus', async (req: AuthedRequest, res) => {
+  try {
+    const tenantId = Number(req.params.id);
+    if (!Number.isFinite(tenantId)) {
+      return res.status(400).json({ error: 'Invalid customer ID.' });
+    }
+
+    const { hiddenMenus, action } = req.body as {
+      hiddenMenus?: unknown;
+      action?: unknown;
+    };
+
+    const [existing] = await db.select().from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+    if (!existing) {
+      return res.status(404).json({ error: 'Customer not found.' });
+    }
+
+    let nextHidden: string[];
+    if (action === 'hide_all') {
+      nextHidden = [...ALL_CUSTOMER_MENU_IDS];
+    } else if (action === 'show_all') {
+      nextHidden = [];
+    } else {
+      if (!Array.isArray(hiddenMenus)) {
+        return res.status(400).json({ error: 'hiddenMenus must be an array of menu IDs.' });
+      }
+      nextHidden = normalizeHiddenMenus(hiddenMenus);
+    }
+
+    const [updated] = await db
+      .update(tenants)
+      .set({
+        hiddenMenus: nextHidden,
+        updatedAt: new Date(),
+      })
+      .where(eq(tenants.id, tenantId))
+      .returning();
+
+    await db.insert(auditLogs).values({
+      tenantId,
+      actorProfileId: req.auth!.profile.id,
+      actorName: req.auth!.profile.fullName,
+      actorRole: req.auth!.profile.role,
+      action:
+        action === 'hide_all'
+          ? 'CUSTOMER_ALL_MENUS_HIDDEN'
+          : action === 'show_all'
+            ? 'CUSTOMER_ALL_MENUS_SHOWN'
+            : 'CUSTOMER_MENUS_UPDATED',
+      targetType: 'tenant',
+      targetId: String(tenantId),
+      metadata: { hiddenMenus: nextHidden, hiddenCount: nextHidden.length },
+      ipAddress: req.ip || '',
+    });
+
+    res.json({
+      customer: {
+        ...updated,
+        hiddenMenus: normalizeHiddenMenus(updated.hiddenMenus),
+      },
+      hiddenMenus: normalizeHiddenMenus(updated.hiddenMenus),
+    });
+  } catch (err) {
+    console.error('Update customer menus error:', err);
+    res.status(500).json({ error: 'Failed to update customer menu visibility.' });
   }
 });
 

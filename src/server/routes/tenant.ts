@@ -45,8 +45,28 @@ import {
   uploadTenantObject,
 } from '../storage-provider.ts';
 import { computeTenantStorageTrends } from '../storage-trends.ts';
+import { type CustomerMenuId, normalizeHiddenMenus } from '../../lib/customerMenus.ts';
 
 const router = Router();
+
+function isTenantMenuHidden(
+  tenant: { hiddenMenus?: unknown } | null | undefined,
+  menuId: CustomerMenuId,
+): boolean {
+  return normalizeHiddenMenus(tenant?.hiddenMenus).includes(menuId);
+}
+
+function requireVisibleMenu(menuId: CustomerMenuId) {
+  return (req: AuthedRequest, res: Response, next: NextFunction) => {
+    if (isTenantMenuHidden(req.auth?.tenant, menuId)) {
+      return res.status(403).json({
+        error: 'This menu has been hidden by your administrator.',
+        code: 'MENU_HIDDEN',
+      });
+    }
+    return next();
+  };
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -329,6 +349,7 @@ router.get('/dashboard', async (req: AuthedRequest, res) => {
       subscription: req.auth!.subscription,
       isWriteBlocked: req.auth!.isWriteBlocked,
       blockReason: req.auth!.blockReason,
+      hiddenMenus: normalizeHiddenMenus(tenant.hiddenMenus),
     });
   } catch (err) {
     console.error('Tenant dashboard error:', err);
@@ -354,6 +375,13 @@ router.get('/documents', async (req: AuthedRequest, res) => {
     const sortOrder = String(req.query.sortOrder || 'desc');
     const page = Math.max(1, Number(req.query.page || 1));
     const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize || 24)));
+
+    if (viewMode === 'trashed' && isTenantMenuHidden(tenant, 'trash')) {
+      return res.status(403).json({ error: 'Trash menu is hidden by your administrator.', code: 'MENU_HIDDEN' });
+    }
+    if (viewMode === 'favorites' && isTenantMenuHidden(tenant, 'favorites')) {
+      return res.status(403).json({ error: 'Favorites menu is hidden by your administrator.', code: 'MENU_HIDDEN' });
+    }
 
     const allDocs = await db
       .select()
@@ -465,6 +493,7 @@ router.get('/documents', async (req: AuthedRequest, res) => {
 router.post(
   '/documents/upload',
   requireTenantWriteAccess,
+  requireVisibleMenu('upload'),
   handleMulterFiles,
   async (req: AuthedRequest, res) => {
     try {
@@ -652,6 +681,7 @@ router.post(
 router.post(
   '/documents/upload-chunk-init',
   requireTenantWriteAccess,
+  requireVisibleMenu('upload'),
   async (req: AuthedRequest, res) => {
     try {
       const tenant = req.auth!.tenant!;
@@ -703,6 +733,7 @@ function cleanupTempChunks(tenantId: number, uploadId: string, totalChunks: numb
 router.post(
   '/documents/upload-chunk',
   requireTenantWriteAccess,
+  requireVisibleMenu('upload'),
   handleMulterChunk,
   async (req: AuthedRequest, res) => {
     try {
@@ -729,6 +760,7 @@ router.post(
 router.post(
   '/documents/upload-chunk-complete',
   requireTenantWriteAccess,
+  requireVisibleMenu('upload'),
   async (req: AuthedRequest, res) => {
     const tenant = req.auth!.tenant!;
     const profile = req.auth!.profile;
@@ -1208,7 +1240,7 @@ router.post('/documents/:id/copy', requireTenantWriteAccess, async (req: AuthedR
 });
 
 // Toggle favorite
-router.post('/documents/:id/favorite', async (req: AuthedRequest, res) => {
+router.post('/documents/:id/favorite', requireVisibleMenu('favorites'), async (req: AuthedRequest, res) => {
   try {
     const tenant = req.auth!.tenant!;
     const profile = req.auth!.profile;
@@ -1458,6 +1490,13 @@ router.get('/folders', async (req: AuthedRequest, res) => {
     const search = String(req.query.q || '').trim().toLowerCase();
     const view = String(req.query.view || 'active'); // active | archived | trashed | favorites | all
 
+    if (view === 'trashed' && isTenantMenuHidden(tenant, 'trash')) {
+      return res.status(403).json({ error: 'Trash menu is hidden by your administrator.', code: 'MENU_HIDDEN' });
+    }
+    if (view === 'favorites' && isTenantMenuHidden(tenant, 'favorites')) {
+      return res.status(403).json({ error: 'Favorites menu is hidden by your administrator.', code: 'MENU_HIDDEN' });
+    }
+
     const enriched = await enrichTenantFolders(tenant.id, profile.id);
 
     const filtered = enriched.filter((f) => {
@@ -1612,7 +1651,7 @@ router.patch('/folders/:id', async (req: AuthedRequest, res) => {
 });
 
 // Toggle favorite on a folder
-router.post('/folders/:id/favorite', async (req: AuthedRequest, res) => {
+router.post('/folders/:id/favorite', requireVisibleMenu('favorites'), async (req: AuthedRequest, res) => {
   try {
     const tenant = req.auth!.tenant!;
     const profile = req.auth!.profile;
@@ -1944,7 +1983,7 @@ router.post('/categories', requireTenantWriteAccess, async (req: AuthedRequest, 
 });
 
 // Storage usage breakdown
-router.get('/storage', async (req: AuthedRequest, res) => {
+router.get('/storage', requireVisibleMenu('storage'), async (req: AuthedRequest, res) => {
   try {
     const tenant = req.auth!.tenant!;
     const usage = await syncTenantStorageUsage(tenant.id);
@@ -1997,7 +2036,7 @@ router.get('/storage', async (req: AuthedRequest, res) => {
 });
 
 // Storage consumption trends over time for current tenant
-router.get('/storage/trends', async (req: AuthedRequest, res) => {
+router.get('/storage/trends', requireVisibleMenu('storage'), async (req: AuthedRequest, res) => {
   try {
     const tenant = req.auth!.tenant!;
     const rawRange = String(req.query.range || '30d');
@@ -2014,7 +2053,7 @@ router.get('/storage/trends', async (req: AuthedRequest, res) => {
 });
 
 // Subscription & payment history for tenant
-router.get('/subscription', async (req: AuthedRequest, res) => {
+router.get('/subscription', requireVisibleMenu('subscription'), async (req: AuthedRequest, res) => {
   try {
     const tenant = req.auth!.tenant!;
     const subs = await db

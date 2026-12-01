@@ -27,6 +27,7 @@ export const tenants = pgTable(
       .notNull()
       .default(5368709120), // 5 GB default
     allowDownloadWhenBlocked: boolean('allow_download_when_blocked').notNull().default(true),
+    hiddenMenus: jsonb('hidden_menus').$type<string[]>().notNull().default([]),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },

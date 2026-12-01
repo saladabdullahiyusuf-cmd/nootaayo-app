@@ -15,8 +15,17 @@ import {
   setSessionCookie,
   verifyPassword,
 } from '../security.ts';
+import { normalizeHiddenMenus } from '../../lib/customerMenus.ts';
 
 const router = Router();
+
+function sanitizeTenant(t: typeof tenants.$inferSelect | null) {
+  if (!t) return null;
+  return {
+    ...t,
+    hiddenMenus: normalizeHiddenMenus(t.hiddenMenus),
+  };
+}
 
 function sanitizeProfile(p: typeof profiles.$inferSelect) {
   return {
@@ -239,7 +248,7 @@ router.post('/login', async (req, res) => {
       token,
       expiresAt,
       profile: sanitizeProfile(profile),
-      tenant,
+      tenant: sanitizeTenant(tenant),
     });
   } catch (err) {
     console.error('Login error:', err);
@@ -454,7 +463,7 @@ router.get('/me', requireAuth, async (req: AuthedRequest, res) => {
 
     res.json({
       profile: sanitizeProfile(profile),
-      tenant,
+      tenant: sanitizeTenant(tenant),
       subscription,
       storageUsage: usage,
       isWriteBlocked,
@@ -604,7 +613,7 @@ router.patch('/profile', requireAuth, async (req: AuthedRequest, res) => {
 
     res.json({
       profile: sanitizeProfile(updatedProfile),
-      tenant: updatedTenant,
+      tenant: sanitizeTenant(updatedTenant),
     });
   } catch (err) {
     console.error('Update profile error:', err);

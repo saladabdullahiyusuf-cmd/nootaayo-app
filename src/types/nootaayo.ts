@@ -1,3 +1,5 @@
+import type { CustomerMenuId } from '../lib/customerMenus';
+
 export type UserRole = 'super_admin' | 'office_owner' | 'office_staff';
 export type DocumentStatus = 'not_started' | 'in_progress' | 'completed';
 export type AccountStatus = 'active' | 'suspended' | 'blocked';
@@ -30,6 +32,7 @@ export interface Tenant {
   accountStatus: AccountStatus;
   storageLimitBytes: number;
   allowDownloadWhenBlocked: boolean;
+  hiddenMenus?: CustomerMenuId[];
   createdAt: string;
   updatedAt: string;
 }

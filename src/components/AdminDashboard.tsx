@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  SlidersHorizontal,
   Sun,
   Trash2,
   UserPlus,
@@ -31,6 +32,12 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import {
+  ALL_CUSTOMER_MENU_IDS,
+  CUSTOMER_MENUS,
+  type CustomerMenuId,
+  normalizeHiddenMenus,
+} from '../lib/customerMenus';
 import { formatBytes, formatCurrency, formatDate, formatDateTime } from '../lib/format';
 import { ThemeToggleButton, useTheme } from '../lib/theme';
 import type { AuthSessionData, PaymentRecord, Subscription, Tenant } from '../types/nootaayo';
@@ -208,6 +215,15 @@ export function AdminDashboard({
     showConfirm: false,
     saving: false,
   });
+
+  const [menuTarget, setMenuTarget] = useState<{
+    tenantId: number;
+    officeName: string;
+    ownerName: string;
+    username: string;
+  } | null>(null);
+  const [menuDraftHidden, setMenuDraftHidden] = useState<CustomerMenuId[]>([]);
+  const [savingMenus, setSavingMenus] = useState(false);
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -636,6 +652,64 @@ export function AdminDashboard({
     } catch (err: unknown) {
       setTargetPwdForm((p) => ({ ...p, saving: false }));
       notify('error', err instanceof Error ? err.message : 'Failed to update user password.');
+    }
+  }
+
+  function openMenuAccessModal(target: {
+    id: number;
+    officeName: string;
+    ownerName: string;
+    username: string;
+    hiddenMenus?: CustomerMenuId[];
+  }) {
+    setMenuTarget({
+      tenantId: target.id,
+      officeName: target.officeName,
+      ownerName: target.ownerName,
+      username: target.username,
+    });
+    setMenuDraftHidden(normalizeHiddenMenus(target.hiddenMenus));
+  }
+
+  function toggleMenuVisibilityDraft(menuId: CustomerMenuId) {
+    setMenuDraftHidden((prev) =>
+      prev.includes(menuId) ? prev.filter((id) => id !== menuId) : [...prev, menuId],
+    );
+  }
+
+  async function handleSaveCustomerMenus(e: React.FormEvent) {
+    e.preventDefault();
+    if (!menuTarget) return;
+    setSavingMenus(true);
+    try {
+      const action =
+        menuDraftHidden.length === ALL_CUSTOMER_MENU_IDS.length
+          ? 'hide_all'
+          : menuDraftHidden.length === 0
+            ? 'show_all'
+            : undefined;
+      await apiFetch(`/api/admin/customers/${menuTarget.tenantId}/menus`, {
+        method: 'PATCH',
+        body: JSON.stringify(action ? { action } : { hiddenMenus: menuDraftHidden }),
+      });
+      notify(
+        'success',
+        menuDraftHidden.length === ALL_CUSTOMER_MENU_IDS.length
+          ? `All menus hidden for ${menuTarget.officeName}.`
+          : menuDraftHidden.length === 0
+            ? `All menus shown for ${menuTarget.officeName}.`
+            : `Updated menu visibility for ${menuTarget.officeName} (${menuDraftHidden.length} hidden).`,
+      );
+      const updatedId = menuTarget.tenantId;
+      setMenuTarget(null);
+      await loadCustomers();
+      if (selectedCustomerId === updatedId) {
+        await openCustomerProfile(updatedId);
+      }
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Failed to update customer menus.');
+    } finally {
+      setSavingMenus(false);
     }
   }
 
@@ -1108,6 +1182,24 @@ export function AdminDashboard({
                                   title="Edit customer"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openMenuAccessModal(c)}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border rounded-md cursor-pointer whitespace-nowrap ${
+                                    (c.hiddenMenus?.length || 0) > 0
+                                      ? 'border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300'
+                                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  }`}
+                                  title="Show or hide customer menus"
+                                >
+                                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                                  <span>
+                                    Menus
+                                    {(c.hiddenMenus?.length || 0) > 0
+                                      ? ` (${c.hiddenMenus!.length} off)`
+                                      : ''}
+                                  </span>
                                 </button>
                                 <button
                                   type="button"
@@ -1604,6 +1696,19 @@ export function AdminDashboard({
                 >
                   <KeyRound className="w-3.5 h-3.5 text-[#C59B38]" />
                   <span>Change Password</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openMenuAccessModal(customerDetail.customer)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#C59B38]" />
+                  <span>
+                    Manage Menus
+                    {(customerDetail.customer.hiddenMenus?.length || 0) > 0
+                      ? ` (${customerDetail.customer.hiddenMenus!.length} hidden)`
+                      : ''}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -2545,6 +2650,121 @@ export function AdminDashboard({
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   <span>{targetPwdForm.saving ? 'Saving...' : 'Save Password'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Menu Visibility Modal */}
+      {menuTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 dark:bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0F1C2E] rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+                  Customer Menu Visibility
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate">
+                  {menuTarget.officeName} · {menuTarget.ownerName} ·{' '}
+                  <span className="font-mono">@{menuTarget.username}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMenuTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCustomerMenus} className="flex flex-col flex-1 min-h-0">
+              <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1524] flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                  {ALL_CUSTOMER_MENU_IDS.length - menuDraftHidden.length} visible ·{' '}
+                  {menuDraftHidden.length} hidden
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMenuDraftHidden([...ALL_CUSTOMER_MENU_IDS])}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-red-300 dark:border-red-800/60 text-red-700 dark:text-red-300 bg-white dark:bg-[#0F1C2E] hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span>Hide All</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMenuDraftHidden([])}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-emerald-300 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-300 bg-white dark:bg-[#0F1C2E] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Show All</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                {CUSTOMER_MENUS.map((menu) => {
+                  const isHidden = menuDraftHidden.includes(menu.id);
+                  const isVisible = !isHidden;
+                  return (
+                    <div
+                      key={menu.id}
+                      className="px-6 py-3 flex items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100">
+                          {menu.label}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          {menu.description}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isVisible}
+                        onClick={() => toggleMenuVisibilityDraft(menu.id)}
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                          isVisible
+                            ? 'border-emerald-300 dark:border-emerald-700/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
+                            : 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-[#0B1524] text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {isVisible ? (
+                          <>
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Shown</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Hidden</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1C2E] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMenuTarget(null)}
+                  className="px-4 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingMenus}
+                  className="px-5 py-2 text-xs font-semibold bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] rounded-lg disabled:opacity-50 cursor-pointer"
+                >
+                  {savingMenus ? 'Saving...' : 'Save Menu Visibility'}
                 </button>
               </div>
             </form>
