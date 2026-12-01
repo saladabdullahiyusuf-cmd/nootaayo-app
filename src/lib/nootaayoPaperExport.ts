@@ -237,11 +237,11 @@ function buildPartyCellParagraphs(
   return paras;
 }
 
-export async function generatePaperDocxUint8Array(
+function buildPaperDocxDocument(
   form: PaperFormData,
   text: GeneratedPaperText,
   letterhead: TenantLetterhead,
-): Promise<Uint8Array> {
+): Document {
   const roles = getRoleLabels(form);
   const logoInfo = decodeDataUrlToBytes(letterhead.logoDataUrl);
 
@@ -1091,7 +1091,7 @@ export async function generatePaperDocxUint8Array(
     );
   }
 
-  const doc = new Document({
+  return new Document({
     sections: [
       {
         properties: {
@@ -1108,8 +1108,16 @@ export async function generatePaperDocxUint8Array(
       },
     ],
   });
+}
 
-  return Packer.toBuffer(doc) as Promise<Uint8Array>;
+export async function generatePaperDocxUint8Array(
+  form: PaperFormData,
+  text: GeneratedPaperText,
+  letterhead: TenantLetterhead,
+): Promise<Uint8Array> {
+  const doc = buildPaperDocxDocument(form, text, letterhead);
+  const arrayBuf = await Packer.toArrayBuffer(doc);
+  return new Uint8Array(arrayBuf);
 }
 
 export async function generatePaperDocxBlob(
@@ -1117,8 +1125,9 @@ export async function generatePaperDocxBlob(
   text: GeneratedPaperText,
   letterhead: TenantLetterhead,
 ): Promise<Blob> {
-  const bytes = await generatePaperDocxUint8Array(form, text, letterhead);
-  return new Blob([bytes.buffer as ArrayBuffer], {
+  const doc = buildPaperDocxDocument(form, text, letterhead);
+  const blob = await Packer.toBlob(doc);
+  return new Blob([blob], {
     type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   });
 }
