@@ -203,7 +203,7 @@ async function enrichTenantFolders(tenantId: number, profileId: number) {
 
   const subfolderCountMap = new Map<number, number>();
   for (const f of list) {
-    if (f.parentId !== null && !f.isTrashed) {
+    if (f.parentId !== null && !f.isTrashed && !f.isArchived) {
       subfolderCountMap.set(f.parentId, (subfolderCountMap.get(f.parentId) || 0) + 1);
     }
   }
@@ -1703,37 +1703,44 @@ router.post('/folders/:id/trash', async (req: AuthedRequest, res) => {
     const target = allFolders.find((f) => f.id === folderId);
     if (!target) return res.status(404).json({ error: 'Folder not found.' });
 
-    const targetIds = collectDescendantFolderIds(allFolders, folderId);
-
     if (nextTrashed) {
+      const activeTargetIds = collectDescendantFolderIds(
+        allFolders.filter((f) => !f.isTrashed),
+        folderId,
+      );
       const now = new Date();
       await db
         .update(folders)
         .set({ isTrashed: true, trashedAt: now, updatedAt: now })
-        .where(and(inArray(folders.id, targetIds), eq(folders.tenantId, tenant.id)));
+        .where(and(inArray(folders.id, activeTargetIds), eq(folders.tenantId, tenant.id)));
 
       await db
         .update(documents)
         .set({ isTrashed: true, trashedAt: now, updatedAt: now })
         .where(
           and(
-            inArray(documents.folderId, targetIds),
+            inArray(documents.folderId, activeTargetIds),
             eq(documents.tenantId, tenant.id),
             eq(documents.isTrashed, false),
           ),
         );
 
-      return res.json({ isTrashed: true, affectedFolderIds: targetIds });
+      return res.json({ isTrashed: true, affectedFolderIds: activeTargetIds });
     }
+
+    const trashedTargetIds = collectDescendantFolderIds(
+      allFolders.filter((f) => f.isTrashed),
+      folderId,
+    );
 
     // Restore from Trash: verify unique names against active folders
     const activeNames = new Set(
       allFolders
-        .filter((f) => !f.isTrashed && !targetIds.includes(f.id))
+        .filter((f) => !f.isTrashed && !trashedTargetIds.includes(f.id))
         .map((f) => f.name.trim().toLowerCase()),
     );
     const conflicting = allFolders.find(
-      (f) => targetIds.includes(f.id) && activeNames.has(f.name.trim().toLowerCase()),
+      (f) => trashedTargetIds.includes(f.id) && activeNames.has(f.name.trim().toLowerCase()),
     );
     if (conflicting) {
       return res.status(409).json({
@@ -1741,17 +1748,19 @@ router.post('/folders/:id/trash', async (req: AuthedRequest, res) => {
       });
     }
 
-    const parentFolder = target.parentId
-      ? allFolders.find((f) => f.id === target.parentId && !f.isTrashed)
-      : null;
+    // Preserve parentId if the parent folder still exists (even if currently in Trash),
+    // so restoring the parent later automatically places this subfolder back inside it.
+    const parentStillExists = target.parentId
+      ? allFolders.some((f) => f.id === target.parentId)
+      : false;
 
     const now = new Date();
     await db
       .update(folders)
       .set({ isTrashed: false, trashedAt: null, updatedAt: now })
-      .where(and(inArray(folders.id, targetIds), eq(folders.tenantId, tenant.id)));
+      .where(and(inArray(folders.id, trashedTargetIds), eq(folders.tenantId, tenant.id)));
 
-    if (target.parentId && !parentFolder) {
+    if (target.parentId && !parentStillExists) {
       await db
         .update(folders)
         .set({ parentId: null, updatedAt: now })
@@ -1761,9 +1770,9 @@ router.post('/folders/:id/trash', async (req: AuthedRequest, res) => {
     await db
       .update(documents)
       .set({ isTrashed: false, trashedAt: null, updatedAt: now })
-      .where(and(inArray(documents.folderId, targetIds), eq(documents.tenantId, tenant.id)));
+      .where(and(inArray(documents.folderId, trashedTargetIds), eq(documents.tenantId, tenant.id)));
 
-    res.json({ isTrashed: false, affectedFolderIds: targetIds });
+    res.json({ isTrashed: false, affectedFolderIds: trashedTargetIds });
   } catch (err) {
     console.error('Trash folder error:', err);
     res.status(500).json({ error: 'Failed to update folder trash state.' });
@@ -1785,21 +1794,23 @@ router.delete('/folders/:id', async (req: AuthedRequest, res) => {
     const target = allFolders.find((f) => f.id === folderId);
     if (!target) return res.status(404).json({ error: 'Folder not found.' });
 
-    const targetIds = collectDescendantFolderIds(allFolders, folderId);
-
     if (!target.isTrashed) {
+      const activeTargetIds = collectDescendantFolderIds(
+        allFolders.filter((f) => !f.isTrashed),
+        folderId,
+      );
       const now = new Date();
       await db
         .update(folders)
         .set({ isTrashed: true, trashedAt: now, updatedAt: now })
-        .where(and(inArray(folders.id, targetIds), eq(folders.tenantId, tenant.id)));
+        .where(and(inArray(folders.id, activeTargetIds), eq(folders.tenantId, tenant.id)));
 
       await db
         .update(documents)
         .set({ isTrashed: true, trashedAt: now, updatedAt: now })
         .where(
           and(
-            inArray(documents.folderId, targetIds),
+            inArray(documents.folderId, activeTargetIds),
             eq(documents.tenantId, tenant.id),
             eq(documents.isTrashed, false),
           ),
@@ -1808,11 +1819,28 @@ router.delete('/folders/:id', async (req: AuthedRequest, res) => {
       return res.json({ message: 'Folder moved to Trash.', trashed: true });
     }
 
-    // Permanent delete from Trash: delete files from storage + DB, then delete folders
+    // Permanent delete from Trash: only delete trashed descendants, never already-restored active subfolders
+    const trashedTargetIds = collectDescendantFolderIds(
+      allFolders.filter((f) => f.isTrashed),
+      folderId,
+    );
+
+    // Detach any already-restored active child folders so they become top-level safely
+    await db
+      .update(folders)
+      .set({ parentId: null, updatedAt: new Date() })
+      .where(
+        and(
+          inArray(folders.parentId, trashedTargetIds),
+          eq(folders.tenantId, tenant.id),
+          eq(folders.isTrashed, false),
+        ),
+      );
+
     const docsInside = await db
       .select()
       .from(documents)
-      .where(and(inArray(documents.folderId, targetIds), eq(documents.tenantId, tenant.id)));
+      .where(and(inArray(documents.folderId, trashedTargetIds), eq(documents.tenantId, tenant.id)));
 
     for (const d of docsInside) {
       await deleteTenantObject(tenant.id, d.storageKey);
@@ -1821,12 +1849,12 @@ router.delete('/folders/:id', async (req: AuthedRequest, res) => {
     if (docsInside.length > 0) {
       await db
         .delete(documents)
-        .where(and(inArray(documents.folderId, targetIds), eq(documents.tenantId, tenant.id)));
+        .where(and(inArray(documents.folderId, trashedTargetIds), eq(documents.tenantId, tenant.id)));
     }
 
     await db
       .delete(folders)
-      .where(and(inArray(folders.id, targetIds), eq(folders.tenantId, tenant.id)));
+      .where(and(inArray(folders.id, trashedTargetIds), eq(folders.tenantId, tenant.id)));
 
     const usage = await syncTenantStorageUsage(tenant.id);
 
@@ -1838,7 +1866,7 @@ router.delete('/folders/:id', async (req: AuthedRequest, res) => {
       action: 'FOLDER_DELETED_PERMANENTLY',
       targetType: 'folder',
       targetId: String(folderId),
-      metadata: { name: target.name, deletedFolders: targetIds.length, deletedDocs: docsInside.length },
+      metadata: { name: target.name, deletedFolders: trashedTargetIds.length, deletedDocs: docsInside.length },
       ipAddress: req.ip || '',
     });
 

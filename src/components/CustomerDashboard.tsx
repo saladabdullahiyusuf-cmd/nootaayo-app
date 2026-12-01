@@ -2034,33 +2034,66 @@ export function CustomerDashboard({
 
               {/* Deleted Folders Section in Trash */}
               {nav === 'trash' && trashedFolders.length > 0 && (() => {
-                const trashedIdSet = new Set(trashedFolders.map((tf) => tf.id));
-                const rootTrashedFolders = trashedFolders.filter(
-                  (tf) => tf.parentId === null || !trashedIdSet.has(tf.parentId),
-                );
+                const trashedTree = buildFolderTree(trashedFolders);
+                const visibleTrashedNodes = trashedTree.filter((n) => {
+                  for (let i = 0; i < n.breadcrumb.length - 1; i++) {
+                    if (!expandedFolderIds.has(n.breadcrumb[i].id)) return false;
+                  }
+                  return true;
+                });
+                const toggleTrashedExpanded = (id: number) => {
+                  setExpandedFolderIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  });
+                };
                 return (
                   <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                     <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1524] flex items-center justify-between">
                       <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Deleted Folders ({rootTrashedFolders.length})
+                        Deleted Folders ({trashedTree.filter((n) => n.depth === 0).length})
                       </h2>
                     </div>
                     <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {rootTrashedFolders.map((f) => {
+                      {visibleTrashedNodes.map(({ folder: f, depth }) => {
                         const trashedChildCount = trashedFolders.filter(
                           (tf) => tf.parentId === f.id,
                         ).length;
+                        const hasChildren = trashedChildCount > 0;
+                        const isExpanded = expandedFolderIds.has(f.id);
                         return (
                           <div
                             key={f.id}
-                            className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                            className="py-3 pr-4 flex flex-wrap items-center justify-between gap-3"
+                            style={{ paddingLeft: `${12 + depth * 20}px` }}
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {depth > 0 && (
+                                <CornerDownRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              )}
+                              {hasChildren ? (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTrashedExpanded(f.id)}
+                                  className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700/60 text-slate-500 dark:text-slate-400 shrink-0 cursor-pointer"
+                                  title={isExpanded ? 'Hide subfolders' : 'Show subfolders'}
+                                >
+                                  {isExpanded ? (
+                                    <ChevronDown className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <ChevronRight className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              ) : (
+                                <span className="w-5 shrink-0" />
+                              )}
                               <Folder
                                 className="w-4 h-4 shrink-0"
                                 style={{ color: f.color || '#C59B38' }}
                               />
-                              <div className="min-w-0">
+                              <div className="min-w-0 ml-1">
                                 <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100 truncate">
                                   {f.name}
                                 </div>
@@ -2071,24 +2104,24 @@ export function CustomerDashboard({
                                 </div>
                               </div>
                             </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleTrashFolder(f.id, false)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border border-emerald-200 dark:border-emerald-700/60 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 cursor-pointer whitespace-nowrap"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>{t.actions.restore}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handlePermanentDeleteFolder(f.id)}
-                            className="px-2.5 py-1 text-xs font-medium bg-red-600 hover:bg-red-700 text-white rounded cursor-pointer whitespace-nowrap"
-                          >
-                            Delete Forever
-                          </button>
-                        </div>
-                      </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleTrashFolder(f.id, false)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border border-emerald-200 dark:border-emerald-700/60 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 cursor-pointer whitespace-nowrap"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>{t.actions.restore}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePermanentDeleteFolder(f.id)}
+                                className="px-2.5 py-1 text-xs font-medium bg-red-600 hover:bg-red-700 text-white rounded cursor-pointer whitespace-nowrap"
+                              >
+                                Delete Forever
+                              </button>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
