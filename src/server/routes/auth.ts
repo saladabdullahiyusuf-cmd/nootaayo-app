@@ -254,7 +254,6 @@ router.post('/login', async (req, res) => {
     console.error('Login error:', err);
     res.status(500).json({
       error: 'Unable to complete sign-in. Please try again.',
-      detail: err instanceof Error ? err.message : String(err),
     });
   }
 });

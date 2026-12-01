@@ -163,10 +163,87 @@ function createSamplePngBuffer(): Buffer {
 }
 
 let seedPromise: Promise<void> | null = null;
+let schemaSyncPromise: Promise<void> | null = null;
 
-export function ensureDatabaseSeeded(): Promise<void> {
+async function runSchemaCompatibilitySync(): Promise<void> {
+  const colRes = await db.execute(sql`
+    SELECT table_name, column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND (
+        (table_name = 'tenants' AND column_name = 'hidden_menus')
+        OR (table_name = 'profiles' AND column_name = 'session_timeout_seconds')
+        OR (table_name = 'folders' AND column_name IN ('parent_id', 'color', 'is_archived', 'is_trashed', 'trashed_at'))
+        OR (table_name = 'folder_favorites' AND column_name = 'id')
+      )
+  `);
+
+  const existing = new Set<string>(
+    colRes.rows.map((r) => `${String(r.table_name)}.${String(r.column_name)}`),
+  );
+
+  if (!existing.has('tenants.hidden_menus')) {
+    await db.execute(
+      sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS hidden_menus jsonb NOT NULL DEFAULT '[]'::jsonb`,
+    );
+  }
+  if (!existing.has('profiles.session_timeout_seconds')) {
+    await db.execute(
+      sql`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS session_timeout_seconds integer NOT NULL DEFAULT 1800`,
+    );
+  }
+  if (!existing.has('folders.parent_id')) {
+    await db.execute(sql`ALTER TABLE folders ADD COLUMN IF NOT EXISTS parent_id integer`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS folders_parent_idx ON folders (parent_id)`);
+  }
+  if (!existing.has('folders.color')) {
+    await db.execute(
+      sql`ALTER TABLE folders ADD COLUMN IF NOT EXISTS color text NOT NULL DEFAULT '#0B192C'`,
+    );
+  }
+  if (!existing.has('folders.is_archived')) {
+    await db.execute(
+      sql`ALTER TABLE folders ADD COLUMN IF NOT EXISTS is_archived boolean NOT NULL DEFAULT false`,
+    );
+  }
+  if (!existing.has('folders.is_trashed')) {
+    await db.execute(
+      sql`ALTER TABLE folders ADD COLUMN IF NOT EXISTS is_trashed boolean NOT NULL DEFAULT false`,
+    );
+  }
+  if (!existing.has('folders.trashed_at')) {
+    await db.execute(sql`ALTER TABLE folders ADD COLUMN IF NOT EXISTS trashed_at timestamp`);
+  }
+  if (!existing.has('folder_favorites.id')) {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS folder_favorites (
+        id serial PRIMARY KEY,
+        tenant_id integer NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        profile_id integer NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        folder_id integer NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        created_at timestamp NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(
+      sql`CREATE UNIQUE INDEX IF NOT EXISTS folder_favorites_profile_folder_idx ON folder_favorites (profile_id, folder_id)`,
+    );
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS folder_favorites_tenant_idx ON folder_favorites (tenant_id)`,
+    );
+  }
+}
+
+export async function ensureDatabaseSeeded(): Promise<void> {
+  if (!schemaSyncPromise) {
+    schemaSyncPromise = runSchemaCompatibilitySync().catch((err) => {
+      schemaSyncPromise = null;
+      console.warn('Runtime schema compatibility check notice:', err);
+    });
+  }
+  await schemaSyncPromise;
+
   if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
-    return Promise.resolve();
+    return;
   }
   if (!seedPromise) {
     seedPromise = runSeed().catch((err) => {
@@ -178,24 +255,6 @@ export function ensureDatabaseSeeded(): Promise<void> {
 }
 
 async function runSeed() {
-  // 0. Ensure schema additions exist on existing databases (only alter if column is missing)
-  try {
-    const colCheck = await db.execute(sql`
-      SELECT column_name
-      FROM information_schema.columns
-      WHERE table_schema = 'public'
-        AND table_name = 'profiles'
-        AND column_name = 'session_timeout_seconds'
-      LIMIT 1
-    `);
-    if (colCheck.rows.length === 0) {
-      await db.execute(
-        sql`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS session_timeout_seconds integer NOT NULL DEFAULT 1800`,
-      );
-    }
-  } catch (err) {
-    console.warn('Skipping automatic profiles column migration:', err);
-  }
 
   // 1. Seed default subscription plans
   const existingPlans = await db.select({ id: subscriptionPlans.id }).from(subscriptionPlans).limit(1);
