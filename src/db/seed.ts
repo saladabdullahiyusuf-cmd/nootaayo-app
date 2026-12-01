@@ -175,6 +175,8 @@ async function runSchemaCompatibilitySync(): Promise<void> {
         OR (table_name = 'profiles' AND column_name = 'session_timeout_seconds')
         OR (table_name = 'folders' AND column_name IN ('parent_id', 'color', 'is_archived', 'is_trashed', 'trashed_at'))
         OR (table_name = 'folder_favorites' AND column_name = 'id')
+        OR (table_name = 'tenant_letterheads' AND column_name = 'id')
+        OR (table_name = 'paper_drafts' AND column_name = 'id')
       )
   `);
 
@@ -229,6 +231,52 @@ async function runSchemaCompatibilitySync(): Promise<void> {
     );
     await db.execute(
       sql`CREATE INDEX IF NOT EXISTS folder_favorites_tenant_idx ON folder_favorites (tenant_id)`,
+    );
+  }
+  if (!existing.has('tenant_letterheads.id')) {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS tenant_letterheads (
+        id serial PRIMARY KEY,
+        tenant_id integer NOT NULL UNIQUE REFERENCES tenants(id) ON DELETE CASCADE,
+        office_title_so text NOT NULL DEFAULT '',
+        office_title_ar text NOT NULL DEFAULT '',
+        office_title_en text NOT NULL DEFAULT '',
+        notary_city text NOT NULL DEFAULT '',
+        office_address text NOT NULL DEFAULT '',
+        writer_title text NOT NULL DEFAULT 'Avv.',
+        writer_name text NOT NULL DEFAULT '',
+        rep_prefix text NOT NULL DEFAULT 'NTY',
+        footer_brand text NOT NULL DEFAULT '',
+        logo_data_url text,
+        updated_by integer,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      )
+    `);
+  }
+  if (!existing.has('paper_drafts.id')) {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS paper_drafts (
+        id serial PRIMARY KEY,
+        tenant_id integer NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        created_by integer,
+        document_id integer REFERENCES documents(id) ON DELETE SET NULL,
+        paper_type text NOT NULL DEFAULT 'kala_gadasho',
+        asset_type text NOT NULL DEFAULT 'dhul',
+        title text NOT NULL,
+        reference_number text NOT NULL DEFAULT '',
+        file_format text NOT NULL DEFAULT 'pdf',
+        form_data jsonb NOT NULL DEFAULT '{}'::jsonb,
+        generated_text jsonb NOT NULL DEFAULT '{}'::jsonb,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS paper_drafts_tenant_idx ON paper_drafts (tenant_id)`,
+    );
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS paper_drafts_updated_idx ON paper_drafts (updated_at)`,
     );
   }
 }

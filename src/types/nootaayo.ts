@@ -189,3 +189,35 @@ export interface StorageTrendResponse {
     projectedDaysRemaining: number | null;
   };
 }
+
+export interface TenantLetterhead {
+  tenantId: number;
+  officeName: string;
+  officeTitleSo: string;
+  officeTitleAr: string;
+  officeTitleEn: string;
+  notaryCity: string;
+  officeAddress: string;
+  writerTitle: string;
+  writerName: string;
+  repPrefix: string;
+  footerBrand: string;
+  logoDataUrl: string | null;
+  updatedAt?: string;
+}
+
+export interface PaperDraftItem {
+  id: number;
+  tenantId: number;
+  createdBy: number | null;
+  documentId: number | null;
+  paperType: string;
+  assetType: string;
+  title: string;
+  referenceNumber: string;
+  fileFormat: 'pdf' | 'docx';
+  formData: Record<string, unknown>;
+  generatedText: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}

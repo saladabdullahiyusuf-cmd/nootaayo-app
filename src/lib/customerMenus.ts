@@ -1,5 +1,6 @@
 export type CustomerMenuId =
   | 'dashboard'
+  | 'write_paper'
   | 'documents'
   | 'upload'
   | 'not_started'
@@ -22,6 +23,7 @@ export interface CustomerMenuDefinition {
 
 export const CUSTOMER_MENUS: CustomerMenuDefinition[] = [
   { id: 'dashboard', label: 'Dashboard', description: 'Workspace overview, metrics, and quick actions' },
+  { id: 'write_paper', label: 'Write Nootaayo Paper', description: 'Generate and export Somali Nootaayo agreements as PDF or Word' },
   { id: 'documents', label: 'My Documents', description: 'Active office files and list/grid manager' },
   { id: 'upload', label: 'Upload Documents', description: 'Upload new files into folders and categories' },
   { id: 'not_started', label: 'Not Started', description: 'Documents awaiting initial review' },

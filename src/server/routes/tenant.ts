@@ -16,10 +16,12 @@ import {
   folderFavorites,
   folders,
   notifications,
+  paperDrafts,
   payments,
   profiles,
   storageUsage,
   subscriptions,
+  tenantLetterheads,
   userRoles,
 } from '../../db/schema.ts';
 import {
@@ -2293,6 +2295,348 @@ router.post('/users/:profileId/password', async (req: AuthedRequest, res) => {
   } catch (err) {
     console.error('Owner change user password error:', err);
     res.status(500).json({ error: 'Failed to update user password.' });
+  }
+});
+
+// ==========================================
+// NOOTAAYO PAPER WRITER & LETTERHEAD CONFIG
+// ==========================================
+function buildDefaultLetterhead(
+  tenant: NonNullable<AuthedRequest['auth']>['tenant'],
+  profile: NonNullable<AuthedRequest['auth']>['profile'],
+) {
+  const officeName = tenant?.officeName || 'Nootaayo Office';
+  const officeAddress = tenant?.officeAddress || '';
+  const addrParts = officeAddress
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const notaryCity = addrParts.length > 0 ? addrParts[addrParts.length - 1] : 'Muqdisho';
+  const initials = officeName
+    .split(/\s+/)
+    .map((w) => w.replace(/[^A-Za-z0-9]/g, '')[0])
+    .filter(Boolean)
+    .join('')
+    .toUpperCase()
+    .slice(0, 5);
+
+  return {
+    tenantId: tenant!.id,
+    officeName,
+    officeTitleSo: `JAMHUURIYADDA FEDERAALKA SOOMAALIYA\n${officeName.toUpperCase()}`,
+    officeTitleAr: 'جمهورية الصومال الفيدرالية\nمكتب توثيق العقود والاستشارات القانونية',
+    officeTitleEn: `${officeName.toUpperCase()} PUBLIC NOTARY`,
+    notaryCity,
+    officeAddress,
+    writerTitle: 'Avv.',
+    writerName: profile.fullName || tenant?.ownerName || '',
+    repPrefix: initials || 'NTY',
+    footerBrand: '',
+    logoDataUrl: null as string | null,
+  };
+}
+
+function validateLogoDataUrl(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined || raw === '') {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Logo must be a valid image data URL.' };
+  }
+  const trimmed = raw.trim();
+  const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(trimmed);
+  if (!match) {
+    return { ok: false, error: 'Only PNG, JPG, or WEBP logos are allowed.' };
+  }
+  const decodedBytes = Buffer.from(match[2], 'base64').length;
+  if (decodedBytes > 2 * 1024 * 1024) {
+    return { ok: false, error: 'Office logo must be 2 MB or smaller.' };
+  }
+  return { ok: true, value: trimmed };
+}
+
+router.get('/paper-writer/letterhead', requireVisibleMenu('write_paper'), async (req: AuthedRequest, res) => {
+  try {
+    const tenant = req.auth!.tenant!;
+    const defaults = buildDefaultLetterhead(tenant, req.auth!.profile);
+    const [saved] = await db
+      .select()
+      .from(tenantLetterheads)
+      .where(eq(tenantLetterheads.tenantId, tenant.id))
+      .limit(1);
+
+    if (!saved) {
+      return res.json({ letterhead: defaults });
+    }
+
+    res.json({
+      letterhead: {
+        tenantId: tenant.id,
+        officeName: tenant.officeName,
+        officeTitleSo: saved.officeTitleSo || defaults.officeTitleSo,
+        officeTitleAr: saved.officeTitleAr || defaults.officeTitleAr,
+        officeTitleEn: saved.officeTitleEn || defaults.officeTitleEn,
+        notaryCity: saved.notaryCity || defaults.notaryCity,
+        officeAddress: saved.officeAddress || defaults.officeAddress,
+        writerTitle: saved.writerTitle || defaults.writerTitle,
+        writerName: saved.writerName || defaults.writerName,
+        repPrefix: saved.repPrefix || defaults.repPrefix,
+        footerBrand: saved.footerBrand ?? '',
+        logoDataUrl: saved.logoDataUrl ?? null,
+        updatedAt: saved.updatedAt,
+      },
+    });
+  } catch (err) {
+    console.error('Fetch paper letterhead error:', err);
+    res.status(500).json({ error: 'Failed to load office letterhead settings.' });
+  }
+});
+
+router.put('/paper-writer/letterhead', requireVisibleMenu('write_paper'), async (req: AuthedRequest, res) => {
+  try {
+    const tenant = req.auth!.tenant!;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const logoCheck = validateLogoDataUrl(body.logoDataUrl);
+    if (logoCheck.ok === false) {
+      return res.status(400).json({ error: logoCheck.error });
+    }
+
+    const defaults = buildDefaultLetterhead(tenant, req.auth!.profile);
+    const cleanStr = (val: unknown, fallback: string, maxLen = 400) =>
+      typeof val === 'string' ? val.trim().slice(0, maxLen) : fallback;
+
+    const payload = {
+      officeTitleSo: cleanStr(body.officeTitleSo, defaults.officeTitleSo, 500),
+      officeTitleAr: cleanStr(body.officeTitleAr, defaults.officeTitleAr, 500),
+      officeTitleEn: cleanStr(body.officeTitleEn, defaults.officeTitleEn, 300),
+      notaryCity: cleanStr(body.notaryCity, defaults.notaryCity, 120),
+      officeAddress: cleanStr(body.officeAddress, defaults.officeAddress, 300),
+      writerTitle: cleanStr(body.writerTitle, defaults.writerTitle, 40),
+      writerName: cleanStr(body.writerName, defaults.writerName, 160),
+      repPrefix: cleanStr(body.repPrefix, defaults.repPrefix, 20).toUpperCase().replace(/[^A-Z0-9_-]/g, '') || defaults.repPrefix,
+      footerBrand: cleanStr(body.footerBrand, '', 160),
+      logoDataUrl: logoCheck.value,
+      updatedBy: req.auth!.profile.id,
+      updatedAt: new Date(),
+    };
+
+    const [saved] = await db
+      .insert(tenantLetterheads)
+      .values({
+        tenantId: tenant.id,
+        ...payload,
+      })
+      .onConflictDoUpdate({
+        target: tenantLetterheads.tenantId,
+        set: payload,
+      })
+      .returning();
+
+    await db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      actorProfileId: req.auth!.profile.id,
+      actorName: req.auth!.profile.fullName,
+      actorRole: req.auth!.profile.role,
+      action: 'PAPER_LETTERHEAD_UPDATED',
+      targetType: 'tenant_letterhead',
+      targetId: String(saved.id),
+      metadata: {
+        writerTitle: saved.writerTitle,
+        writerName: saved.writerName,
+        hasLogo: Boolean(saved.logoDataUrl),
+      },
+      ipAddress: req.ip || '',
+    });
+
+    res.json({
+      letterhead: {
+        tenantId: tenant.id,
+        officeName: tenant.officeName,
+        officeTitleSo: saved.officeTitleSo,
+        officeTitleAr: saved.officeTitleAr,
+        officeTitleEn: saved.officeTitleEn,
+        notaryCity: saved.notaryCity,
+        officeAddress: saved.officeAddress,
+        writerTitle: saved.writerTitle,
+        writerName: saved.writerName,
+        repPrefix: saved.repPrefix,
+        footerBrand: saved.footerBrand,
+        logoDataUrl: saved.logoDataUrl ?? null,
+        updatedAt: saved.updatedAt,
+      },
+    });
+  } catch (err) {
+    console.error('Update paper letterhead error:', err);
+    res.status(500).json({ error: 'Failed to save office letterhead settings.' });
+  }
+});
+
+router.get('/paper-writer/drafts', requireVisibleMenu('write_paper'), async (req: AuthedRequest, res) => {
+  try {
+    const tenant = req.auth!.tenant!;
+    const rows = await db
+      .select()
+      .from(paperDrafts)
+      .where(eq(paperDrafts.tenantId, tenant.id))
+      .orderBy(desc(paperDrafts.updatedAt))
+      .limit(50);
+
+    res.json({ drafts: rows });
+  } catch (err) {
+    console.error('List paper drafts error:', err);
+    res.status(500).json({ error: 'Failed to list saved paper drafts.' });
+  }
+});
+
+router.post('/paper-writer/drafts', requireVisibleMenu('write_paper'), async (req: AuthedRequest, res) => {
+  try {
+    const tenant = req.auth!.tenant!;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 220) : '';
+    if (!title) {
+      return res.status(400).json({ error: 'Paper draft title is required.' });
+    }
+    const paperType = typeof body.paperType === 'string' ? body.paperType.trim().slice(0, 50) : 'kala_gadasho';
+    const assetType = typeof body.assetType === 'string' ? body.assetType.trim().slice(0, 50) : 'dhul';
+    const referenceNumber =
+      typeof body.referenceNumber === 'string' ? body.referenceNumber.trim().slice(0, 100) : '';
+    const fileFormat = body.fileFormat === 'docx' ? 'docx' : 'pdf';
+    const formData =
+      body.formData && typeof body.formData === 'object' && !Array.isArray(body.formData)
+        ? (body.formData as Record<string, unknown>)
+        : {};
+    const generatedText =
+      body.generatedText && typeof body.generatedText === 'object' && !Array.isArray(body.generatedText)
+        ? (body.generatedText as Record<string, unknown>)
+        : {};
+
+    let validDocumentId: number | null = null;
+    if (body.documentId !== undefined && body.documentId !== null) {
+      const candidateId = Number(body.documentId);
+      if (Number.isFinite(candidateId)) {
+        const [ownedDoc] = await db
+          .select({ id: documents.id })
+          .from(documents)
+          .where(and(eq(documents.id, candidateId), eq(documents.tenantId, tenant.id)))
+          .limit(1);
+        if (ownedDoc) {
+          validDocumentId = ownedDoc.id;
+        }
+      }
+    }
+
+    const [created] = await db
+      .insert(paperDrafts)
+      .values({
+        tenantId: tenant.id,
+        createdBy: req.auth!.profile.id,
+        documentId: validDocumentId,
+        paperType,
+        assetType,
+        title,
+        referenceNumber,
+        fileFormat,
+        formData,
+        generatedText,
+      })
+      .returning();
+
+    res.status(201).json({ draft: created });
+  } catch (err) {
+    console.error('Create paper draft error:', err);
+    res.status(500).json({ error: 'Failed to save paper draft.' });
+  }
+});
+
+router.patch('/paper-writer/drafts/:id', requireVisibleMenu('write_paper'), async (req: AuthedRequest, res) => {
+  try {
+    const tenant = req.auth!.tenant!;
+    const draftId = Number(req.params.id);
+    if (!Number.isFinite(draftId)) {
+      return res.status(400).json({ error: 'Invalid draft ID.' });
+    }
+    const [existing] = await db
+      .select()
+      .from(paperDrafts)
+      .where(and(eq(paperDrafts.id, draftId), eq(paperDrafts.tenantId, tenant.id)))
+      .limit(1);
+    if (!existing) {
+      return res.status(404).json({ error: 'Paper draft not found.' });
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const updates: Record<string, unknown> = { updatedAt: new Date() };
+    if (typeof body.title === 'string' && body.title.trim()) {
+      updates.title = body.title.trim().slice(0, 220);
+    }
+    if (typeof body.paperType === 'string' && body.paperType.trim()) {
+      updates.paperType = body.paperType.trim().slice(0, 50);
+    }
+    if (typeof body.assetType === 'string' && body.assetType.trim()) {
+      updates.assetType = body.assetType.trim().slice(0, 50);
+    }
+    if (typeof body.referenceNumber === 'string') {
+      updates.referenceNumber = body.referenceNumber.trim().slice(0, 100);
+    }
+    if (body.fileFormat === 'docx' || body.fileFormat === 'pdf') {
+      updates.fileFormat = body.fileFormat;
+    }
+    if (body.formData && typeof body.formData === 'object' && !Array.isArray(body.formData)) {
+      updates.formData = body.formData as Record<string, unknown>;
+    }
+    if (body.generatedText && typeof body.generatedText === 'object' && !Array.isArray(body.generatedText)) {
+      updates.generatedText = body.generatedText as Record<string, unknown>;
+    }
+    if (body.documentId !== undefined) {
+      if (body.documentId === null) {
+        updates.documentId = null;
+      } else {
+        const candidateId = Number(body.documentId);
+        if (Number.isFinite(candidateId)) {
+          const [ownedDoc] = await db
+            .select({ id: documents.id })
+            .from(documents)
+            .where(and(eq(documents.id, candidateId), eq(documents.tenantId, tenant.id)))
+            .limit(1);
+          if (ownedDoc) {
+            updates.documentId = ownedDoc.id;
+          }
+        }
+      }
+    }
+
+    const [updated] = await db
+      .update(paperDrafts)
+      .set(updates)
+      .where(and(eq(paperDrafts.id, draftId), eq(paperDrafts.tenantId, tenant.id)))
+      .returning();
+
+    res.json({ draft: updated });
+  } catch (err) {
+    console.error('Update paper draft error:', err);
+    res.status(500).json({ error: 'Failed to update paper draft.' });
+  }
+});
+
+router.delete('/paper-writer/drafts/:id', requireVisibleMenu('write_paper'), async (req: AuthedRequest, res) => {
+  try {
+    const tenant = req.auth!.tenant!;
+    const draftId = Number(req.params.id);
+    if (!Number.isFinite(draftId)) {
+      return res.status(400).json({ error: 'Invalid draft ID.' });
+    }
+    const deleted = await db
+      .delete(paperDrafts)
+      .where(and(eq(paperDrafts.id, draftId), eq(paperDrafts.tenantId, tenant.id)))
+      .returning({ id: paperDrafts.id });
+
+    if (deleted.length === 0) {
+      return res.status(404).json({ error: 'Paper draft not found.' });
+    }
+    res.json({ deletedId: draftId });
+  } catch (err) {
+    console.error('Delete paper draft error:', err);
+    res.status(500).json({ error: 'Failed to delete paper draft.' });
   }
 });
 

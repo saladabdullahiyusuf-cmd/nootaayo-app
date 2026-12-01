@@ -4,6 +4,7 @@ export interface TranslationBundle {
   dir: 'ltr' | 'rtl';
   nav: {
     dashboard: string;
+    writePaper: string;
     myDocuments: string;
     uploadDocuments: string;
     notStarted: string;
@@ -47,6 +48,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationBundle> = {
     dir: 'ltr',
     nav: {
       dashboard: 'Dashboard',
+      writePaper: 'Write Nootaayo Paper',
       myDocuments: 'My Documents',
       uploadDocuments: 'Upload Documents',
       notStarted: 'Not Started',
@@ -92,6 +94,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationBundle> = {
     dir: 'ltr',
     nav: {
       dashboard: 'Bogga Hore',
+      writePaper: 'Qor Warqad Nootaayo',
       myDocuments: 'Dukumeentiyada',
       uploadDocuments: 'Soo Geli Dukumeenti',
       notStarted: 'Aan La Bilaabin',
@@ -137,6 +140,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationBundle> = {
     dir: 'rtl',
     nav: {
       dashboard: 'لوحة التحكم',
+      writePaper: 'كتابة وثيقة موثق',
       myDocuments: 'مستنداتي',
       uploadDocuments: 'رفع المستندات',
       notStarted: 'لم يبدأ',

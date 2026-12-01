@@ -359,6 +359,52 @@ export const auditLogs = pgTable(
   ],
 );
 
+export const tenantLetterheads = pgTable('tenant_letterheads', {
+  id: serial('id').primaryKey(),
+  tenantId: integer('tenant_id')
+    .references(() => tenants.id, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  officeTitleSo: text('office_title_so').notNull().default(''),
+  officeTitleAr: text('office_title_ar').notNull().default(''),
+  officeTitleEn: text('office_title_en').notNull().default(''),
+  notaryCity: text('notary_city').notNull().default(''),
+  officeAddress: text('office_address').notNull().default(''),
+  writerTitle: text('writer_title').notNull().default('Avv.'),
+  writerName: text('writer_name').notNull().default(''),
+  repPrefix: text('rep_prefix').notNull().default('NTY'),
+  footerBrand: text('footer_brand').notNull().default(''),
+  logoDataUrl: text('logo_data_url'),
+  updatedBy: integer('updated_by'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const paperDrafts = pgTable(
+  'paper_drafts',
+  {
+    id: serial('id').primaryKey(),
+    tenantId: integer('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    createdBy: integer('created_by'),
+    documentId: integer('document_id').references(() => documents.id, { onDelete: 'set null' }),
+    paperType: text('paper_type').notNull().default('kala_gadasho'),
+    assetType: text('asset_type').notNull().default('dhul'),
+    title: text('title').notNull(),
+    referenceNumber: text('reference_number').notNull().default(''),
+    fileFormat: text('file_format').notNull().default('pdf'),
+    formData: jsonb('form_data').$type<Record<string, unknown>>().notNull(),
+    generatedText: jsonb('generated_text').$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('paper_drafts_tenant_idx').on(table.tenantId),
+    index('paper_drafts_updated_idx').on(table.updatedAt),
+  ],
+);
+
 // Relations
 export const tenantsRelations = relations(tenants, ({ many, one }) => ({
   profiles: many(profiles),
@@ -367,6 +413,11 @@ export const tenantsRelations = relations(tenants, ({ many, one }) => ({
   folders: many(folders),
   categories: many(categories),
   documents: many(documents),
+  paperDrafts: many(paperDrafts),
+  letterhead: one(tenantLetterheads, {
+    fields: [tenants.id],
+    references: [tenantLetterheads.tenantId],
+  }),
   storageUsage: one(storageUsage, {
     fields: [tenants.id],
     references: [storageUsage.tenantId],

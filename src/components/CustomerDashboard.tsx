@@ -31,6 +31,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  PenTool,
   Pencil,
   Plus,
   RotateCcw,
@@ -69,6 +70,7 @@ import type {
   Subscription,
 } from '../types/nootaayo';
 import { DocumentPreviewModal } from './DocumentPreviewModal';
+import { PaperWriter } from './PaperWriter';
 import { formatTimeoutLabel, SessionTimeoutSettings } from './SessionTimeoutSettings';
 import { AccountStatusLabel, DocumentStatusLabel } from './StatusBadge';
 import { StorageTrendWidget } from './StorageTrendWidget';
@@ -76,6 +78,7 @@ import { UploadPanel } from './UploadPanel';
 
 type CustomerNav =
   | 'dashboard'
+  | 'write_paper'
   | 'documents'
   | 'upload'
   | 'not_started'
@@ -92,6 +95,7 @@ type CustomerNav =
 
 const VALID_CUSTOMER_NAVS: CustomerNav[] = [
   'dashboard',
+  'write_paper',
   'documents',
   'upload',
   'not_started',
@@ -411,6 +415,7 @@ export function CustomerDashboard({
   }> = useMemo(
     () => [
       { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
+      { id: 'write_paper', label: t.nav.writePaper, icon: PenTool },
       { id: 'documents', label: t.nav.myDocuments, icon: FileText, count: dash?.counts.totalActive },
       { id: 'upload', label: t.nav.uploadDocuments, icon: UploadCloud },
       { id: 'not_started', label: t.nav.notStarted, icon: CircleDashed, count: dash?.counts.notStarted },
@@ -1301,13 +1306,23 @@ export function CustomerDashboard({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
+                  {isMenuVisible('write_paper') && (
+                    <button
+                      type="button"
+                      onClick={() => setNav('write_paper')}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
+                    >
+                      <PenTool className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
+                      <span>{t.nav.writePaper}</span>
+                    </button>
+                  )}
                   {isMenuVisible('upload') && (
                     <button
                       type="button"
                       onClick={() => setNav('upload')}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] text-sm font-semibold rounded-lg hover:bg-[#132844] dark:hover:bg-[#d5aa44] cursor-pointer"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0B192C] dark:text-slate-200 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                     >
-                      <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
+                      <UploadCloud className="w-4 h-4 text-[#C59B38]" />
                       <span>{t.actions.uploadFiles}</span>
                     </button>
                   )}
@@ -1584,6 +1599,18 @@ export function CustomerDashboard({
                 </div>
               )}
             </div>
+          )}
+
+          {/* 2A. NOOTAAYO PAPER WRITER */}
+          {nav === 'write_paper' && (
+            <PaperWriter
+              session={session}
+              folders={folders}
+              categories={categories}
+              isWriteBlocked={dash?.isWriteBlocked ?? false}
+              blockReason={dash?.blockReason ?? null}
+              onVaultUpdated={refreshWorkspace}
+            />
           )}
 
           {/* 3. DEDICATED UPLOAD VIEW */}
