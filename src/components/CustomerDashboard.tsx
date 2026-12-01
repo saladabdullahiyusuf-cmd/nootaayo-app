@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  ArchiveRestore,
   Bell,
   CheckCircle2,
+  ChevronRight,
   CircleDashed,
   Clock,
   Copy,
+  CornerDownRight,
   CreditCard,
   Download,
   Eye,
@@ -27,6 +30,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -41,6 +45,14 @@ import {
 } from 'lucide-react';
 import { TRANSLATIONS } from '../i18n/translations';
 import { apiFetch, getAuthToken } from '../lib/api';
+import {
+  buildFolderTree,
+  FOLDER_COLOR_PRESETS,
+  getFolderBreadcrumb,
+  getFolderDescendantIds,
+  getFolderPath,
+  hasDuplicateFolderName,
+} from '../lib/folderTree';
 import { formatBytes, formatCurrency, formatDate, formatDateTime } from '../lib/format';
 import { ThemeToggleButton, useTheme } from '../lib/theme';
 import type {
@@ -179,6 +191,10 @@ export function CustomerDashboard({
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [pagination, setPagination] = useState({ page: 1, pageSize: 24, total: 0, totalPages: 1 });
   const [folders, setFolders] = useState<FolderItem[]>([]);
+  const [archivedFolders, setArchivedFolders] = useState<FolderItem[]>([]);
+  const [trashedFolders, setTrashedFolders] = useState<FolderItem[]>([]);
+  const [favoriteFolders, setFavoriteFolders] = useState<FolderItem[]>([]);
+  const [searchFolders, setSearchFolders] = useState<FolderItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [storageDetail, setStorageDetail] = useState<StorageBreakdown | null>(null);
   const [subInfo, setSubInfo] = useState<{
@@ -206,10 +222,20 @@ export function CustomerDashboard({
 
   // Folder & Category management state
   const [folderSearch, setFolderSearch] = useState('');
+  const [folderViewTab, setFolderViewTab] = useState<'active' | 'archived'>('active');
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderParentId, setNewFolderParentId] = useState('');
-  const [renamingFolder, setRenamingFolder] = useState<FolderItem | null>(null);
-  const [renameFolderValue, setRenameFolderValue] = useState('');
+  const [newFolderColor, setNewFolderColor] = useState('#0B192C');
+  const newFolderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [quickSubfolderOpen, setQuickSubfolderOpen] = useState(false);
+  const [quickSubfolderName, setQuickSubfolderName] = useState('');
+  const [quickSubfolderColor, setQuickSubfolderColor] = useState('#0B192C');
+
+  const [editingFolder, setEditingFolder] = useState<FolderItem | null>(null);
+  const [editFolderName, setEditFolderName] = useState('');
+  const [editFolderColor, setEditFolderColor] = useState('#0B192C');
+  const [editFolderParentId, setEditFolderParentId] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
 
   // Settings form
@@ -280,6 +306,8 @@ export function CustomerDashboard({
     setCategories(data.categories);
   }, []);
 
+  const [searchScope, setSearchScope] = useState<'all' | 'active' | 'archived'>('all');
+
   const loadDocuments = useCallback(async () => {
     setLoadingDocs(true);
     try {
@@ -294,9 +322,7 @@ export function CustomerDashboard({
       else if (nav === 'completed') effectiveStatus = 'completed';
       else if (nav === 'favorites') effectiveView = 'favorites';
       else if (nav === 'trash') effectiveView = 'trashed';
-      else if (nav === 'search') {
-        // search tab can toggle archived or active via status/archived
-      }
+      else if (nav === 'search') effectiveView = searchScope;
 
       if (effectiveStatus !== 'all') params.set('status', effectiveStatus);
       params.set('view', effectiveView);
@@ -324,6 +350,7 @@ export function CustomerDashboard({
     }
   }, [
     nav,
+    searchScope,
     searchQuery,
     statusFilter,
     selectedFolderId,
@@ -337,32 +364,46 @@ export function CustomerDashboard({
     notify,
   ]);
 
-  const [showArchivedInSearch, setShowArchivedInSearch] = useState(false);
-
-  const loadArchivedForSearch = useCallback(async () => {
-    setLoadingDocs(true);
+  const loadViewFolders = useCallback(async () => {
     try {
-      const params = new URLSearchParams({ view: 'archived', page: String(page), pageSize: '24' });
-      if (searchQuery.trim()) params.set('q', searchQuery.trim());
-      const data = await apiFetch<{
-        documents: DocumentItem[];
-        pagination: { page: number; pageSize: number; total: number; totalPages: number };
-      }>(`/api/tenant/documents?${params.toString()}`);
-      setDocs(data.documents);
-      setPagination(data.pagination);
-    } finally {
-      setLoadingDocs(false);
+      if (nav === 'folders' || nav === 'documents') {
+        const [activeRes, archivedRes] = await Promise.all([
+          apiFetch<{ folders: FolderItem[] }>('/api/tenant/folders?view=active'),
+          apiFetch<{ folders: FolderItem[] }>('/api/tenant/folders?view=archived'),
+        ]);
+        setFolders(activeRes.folders);
+        setArchivedFolders(archivedRes.folders);
+      } else if (nav === 'favorites') {
+        const res = await apiFetch<{ folders: FolderItem[] }>('/api/tenant/folders?view=favorites');
+        setFavoriteFolders(res.folders);
+      } else if (nav === 'trash') {
+        const res = await apiFetch<{ folders: FolderItem[] }>('/api/tenant/folders?view=trashed');
+        setTrashedFolders(res.folders);
+      } else if (nav === 'search') {
+        const [searchRes, archivedRes] = await Promise.all([
+          apiFetch<{ folders: FolderItem[] }>(
+            `/api/tenant/folders?view=${searchScope}&q=${encodeURIComponent(searchQuery.trim())}`,
+          ),
+          apiFetch<{ folders: FolderItem[] }>('/api/tenant/folders?view=archived'),
+        ]);
+        setSearchFolders(searchRes.folders);
+        setArchivedFolders(archivedRes.folders);
+      }
+    } catch {
+      // ignore background folder fetch errors
     }
-  }, [page, searchQuery]);
+  }, [nav, searchScope, searchQuery]);
 
   useEffect(() => {
     loadDashboard().catch(() => {});
   }, [loadDashboard]);
 
   useEffect(() => {
-    if (nav === 'search' && showArchivedInSearch) {
-      loadArchivedForSearch();
-    } else if (
+    loadViewFolders();
+  }, [loadViewFolders]);
+
+  useEffect(() => {
+    if (
       ['documents', 'not_started', 'in_progress', 'completed', 'search', 'recent', 'favorites', 'trash'].includes(
         nav,
       )
@@ -377,11 +418,6 @@ export function CustomerDashboard({
         .then(setSubInfo)
         .catch(() => {});
     } else if (nav === 'folders') {
-      apiFetch<{ folders: FolderItem[] }>(
-        `/api/tenant/folders?q=${encodeURIComponent(folderSearch)}`,
-      )
-        .then((d) => setFolders(d.folders))
-        .catch(() => {});
       apiFetch<{ categories: CategoryItem[] }>('/api/tenant/categories')
         .then((d) => setCategories(d.categories))
         .catch(() => {});
@@ -390,14 +426,20 @@ export function CustomerDashboard({
         .then((d) => setOfficeUsers(d.users))
         .catch(() => {});
     }
-  }, [nav, showArchivedInSearch, folderSearch, loadDocuments, loadArchivedForSearch, session.profile.role]);
+  }, [nav, loadDocuments, session.profile.role]);
 
   const refreshWorkspace = useCallback(async () => {
     await loadDashboard();
-    if (nav === 'search' && showArchivedInSearch) await loadArchivedForSearch();
-    else await loadDocuments();
+    await loadViewFolders();
+    if (
+      ['documents', 'not_started', 'in_progress', 'completed', 'search', 'recent', 'favorites', 'trash'].includes(
+        nav,
+      )
+    ) {
+      await loadDocuments();
+    }
     await onRefreshSession();
-  }, [loadDashboard, loadDocuments, loadArchivedForSearch, nav, showArchivedInSearch, onRefreshSession]);
+  }, [loadDashboard, loadViewFolders, loadDocuments, nav, onRefreshSession]);
 
   function toggleSelectDoc(id: number) {
     setSelectedDocIds((prev) =>
@@ -481,6 +523,19 @@ export function CustomerDashboard({
     }
   }
 
+  async function handleToggleArchiveDoc(docId: number, archived: boolean) {
+    try {
+      await apiFetch(`/api/tenant/documents/${docId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isArchived: archived }),
+      });
+      notify('success', archived ? 'Document archived.' : 'Document restored from archive.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Archive update failed.');
+    }
+  }
+
   async function handleTrashDoc(docId: number, trashed: boolean) {
     try {
       await apiFetch(`/api/tenant/documents/${docId}/trash`, {
@@ -506,13 +561,19 @@ export function CustomerDashboard({
 
   async function handleCreateFolder(e: React.FormEvent) {
     e.preventDefault();
-    if (!newFolderName.trim()) return;
+    const clean = newFolderName.trim();
+    if (!clean) return;
+    if (hasDuplicateFolderName([...folders, ...archivedFolders], clean)) {
+      notify('error', `A folder named "${clean}" already exists. Each folder must have a unique name.`);
+      return;
+    }
     try {
       await apiFetch('/api/tenant/folders', {
         method: 'POST',
         body: JSON.stringify({
-          name: newFolderName.trim(),
+          name: clean,
           parentId: newFolderParentId ? Number(newFolderParentId) : null,
+          color: newFolderColor,
         }),
       });
       setNewFolderName('');
@@ -524,26 +585,112 @@ export function CustomerDashboard({
     }
   }
 
-  async function handleRenameFolder(e: React.FormEvent) {
+  async function handleQuickCreateSubfolder(e: React.FormEvent) {
     e.preventDefault();
-    if (!renamingFolder || !renameFolderValue.trim()) return;
+    const clean = quickSubfolderName.trim();
+    if (!clean) return;
+    if (hasDuplicateFolderName([...folders, ...archivedFolders], clean)) {
+      notify('error', `A folder named "${clean}" already exists. Each folder must have a unique name.`);
+      return;
+    }
     try {
-      await apiFetch(`/api/tenant/folders/${renamingFolder.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ name: renameFolderValue.trim() }),
+      await apiFetch('/api/tenant/folders', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: clean,
+          parentId: selectedFolderId,
+          color: quickSubfolderColor,
+        }),
       });
-      setRenamingFolder(null);
-      notify('success', 'Folder renamed.');
+      setQuickSubfolderOpen(false);
+      setQuickSubfolderName('');
+      notify('success', 'Subfolder created.');
       await refreshWorkspace();
     } catch (err: unknown) {
-      notify('error', err instanceof Error ? err.message : 'Rename failed.');
+      notify('error', err instanceof Error ? err.message : 'Failed to create subfolder.');
     }
   }
 
-  async function handleDeleteEmptyFolder(folderId: number) {
+  async function handleSaveEditFolder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingFolder) return;
+    const clean = editFolderName.trim();
+    if (!clean) return;
+    if (hasDuplicateFolderName([...folders, ...archivedFolders], clean, editingFolder.id)) {
+      notify('error', `A folder named "${clean}" already exists. Each folder must have a unique name.`);
+      return;
+    }
+    try {
+      await apiFetch(`/api/tenant/folders/${editingFolder.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: clean,
+          color: editFolderColor,
+          parentId: editFolderParentId ? Number(editFolderParentId) : null,
+        }),
+      });
+      setEditingFolder(null);
+      notify('success', 'Folder updated.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Update failed.');
+    }
+  }
+
+  function openEditFolderModal(f: FolderItem) {
+    setEditingFolder(f);
+    setEditFolderName(f.name);
+    setEditFolderColor(f.color || '#0B192C');
+    setEditFolderParentId(f.parentId ? String(f.parentId) : '');
+  }
+
+  async function handleToggleFolderFavorite(folderId: number) {
+    try {
+      await apiFetch(`/api/tenant/folders/${folderId}/favorite`, { method: 'POST' });
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Folder favorite update failed.');
+    }
+  }
+
+  async function handleArchiveFolder(folderId: number, archived: boolean) {
+    try {
+      await apiFetch(`/api/tenant/folders/${folderId}/archive`, {
+        method: 'POST',
+        body: JSON.stringify({ archived }),
+      });
+      notify('success', archived ? 'Folder archived.' : 'Folder restored from archive.');
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Folder archive update failed.');
+    }
+  }
+
+  async function handleTrashFolder(folderId: number, trashed: boolean) {
+    try {
+      await apiFetch(`/api/tenant/folders/${folderId}/trash`, {
+        method: 'POST',
+        body: JSON.stringify({ trashed }),
+      });
+      if (trashed && selectedFolderId === folderId) {
+        setSelectedFolderId(null);
+      }
+      notify(
+        'success',
+        trashed
+          ? 'Folder and its contents moved to Trash.'
+          : 'Folder and its contents restored from Trash.',
+      );
+      await refreshWorkspace();
+    } catch (err: unknown) {
+      notify('error', err instanceof Error ? err.message : 'Folder trash update failed.');
+    }
+  }
+
+  async function handlePermanentDeleteFolder(folderId: number) {
     try {
       await apiFetch(`/api/tenant/folders/${folderId}`, { method: 'DELETE' });
-      notify('success', 'Empty folder deleted.');
+      notify('success', 'Folder and its contents permanently deleted.');
       await refreshWorkspace();
     } catch (err: unknown) {
       notify('error', err instanceof Error ? err.message : 'Folder could not be deleted.');
@@ -720,6 +867,46 @@ export function CustomerDashboard({
     'favorites',
     'trash',
   ].includes(nav);
+
+  const folderTreeNodes = useMemo(() => buildFolderTree(folders), [folders]);
+  const allKnownFolders = useMemo(
+    () => [...folders, ...archivedFolders],
+    [folders, archivedFolders],
+  );
+  const selectedFolderObj = useMemo(
+    () => (selectedFolderId !== null ? folders.find((f) => f.id === selectedFolderId) || null : null),
+    [selectedFolderId, folders],
+  );
+  const selectedFolderBreadcrumb = useMemo(
+    () => getFolderBreadcrumb(selectedFolderId, folders),
+    [selectedFolderId, folders],
+  );
+  const directSubfolders = useMemo(() => {
+    if (selectedFolderId === null || nav === 'trash') return [];
+    return folders
+      .filter((f) => f.parentId === selectedFolderId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [folders, selectedFolderId, nav]);
+
+  const newFolderDuplicate = useMemo(
+    () => hasDuplicateFolderName(allKnownFolders, newFolderName),
+    [allKnownFolders, newFolderName],
+  );
+  const quickSubfolderDuplicate = useMemo(
+    () => hasDuplicateFolderName(allKnownFolders, quickSubfolderName),
+    [allKnownFolders, quickSubfolderName],
+  );
+  const editFolderDuplicate = useMemo(
+    () =>
+      editingFolder
+        ? hasDuplicateFolderName(allKnownFolders, editFolderName, editingFolder.id)
+        : false,
+    [allKnownFolders, editFolderName, editingFolder],
+  );
+  const editFolderDisallowedParentIds = useMemo(
+    () => (editingFolder ? getFolderDescendantIds(editingFolder.id, folders) : new Set<number>()),
+    [editingFolder, folders],
+  );
 
   return (
     <div dir={t.dir} className="min-h-screen flex bg-[#F4F6F9] dark:bg-[#08111E] text-[#0B192C] dark:text-slate-100">
@@ -1162,7 +1349,7 @@ export function CustomerDashboard({
                       </button>
                     </div>
                     <div className="space-y-1.5">
-                      {folders.slice(0, 6).map((f) => (
+                      {folderTreeNodes.slice(0, 6).map(({ folder: f, path }) => (
                         <button
                           key={f.id}
                           type="button"
@@ -1170,14 +1357,25 @@ export function CustomerDashboard({
                             setSelectedFolderId(f.id);
                             setNav('documents');
                           }}
-                          className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0B192C] dark:hover:border-[#C59B38] flex items-center justify-between text-xs cursor-pointer"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0B192C] dark:hover:border-[#C59B38] flex items-center justify-between gap-2 text-xs cursor-pointer"
                         >
                           <span className="flex items-center gap-2 font-medium text-[#0B192C] dark:text-slate-100 truncate">
-                            <Folder className="w-4 h-4 text-[#C59B38] shrink-0" />
-                            <span className="truncate">{f.name}</span>
+                            <Folder
+                              className="w-4 h-4 shrink-0"
+                              style={{ color: f.color || '#C59B38' }}
+                            />
+                            <span className="truncate">{path}</span>
+                          </span>
+                          <span className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0">
+                            {f.documentCount ?? 0}
                           </span>
                         </button>
                       ))}
+                      {folderTreeNodes.length === 0 && (
+                        <div className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                          No folders yet.
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1255,33 +1453,136 @@ export function CustomerDashboard({
                       {navItems.find((n) => n.id === nav)?.label}
                     </h1>
                     {selectedFolderId !== null && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedFolderId(null)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-slate-100 dark:bg-slate-800 rounded-md text-[#0B192C] dark:text-slate-100 cursor-pointer"
-                      >
-                        <span>
-                          Folder: {folders.find((f) => f.id === selectedFolderId)?.name || 'Selected'}
-                        </span>
-                        <X className="w-3 h-3" />
-                      </button>
+                      <div className="flex items-center gap-1 flex-wrap text-xs bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-md">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFolderId(null);
+                            setPage(1);
+                          }}
+                          className="text-slate-500 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-100 cursor-pointer"
+                        >
+                          Root Vault
+                        </button>
+                        {selectedFolderBreadcrumb.map((crumb, idx) => (
+                          <span key={crumb.id} className="inline-flex items-center gap-1">
+                            <ChevronRight className="w-3 h-3 text-slate-400" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedFolderId(crumb.id);
+                                setPage(1);
+                              }}
+                              className={`inline-flex items-center gap-1 cursor-pointer ${
+                                idx === selectedFolderBreadcrumb.length - 1
+                                  ? 'font-semibold text-[#0B192C] dark:text-slate-100'
+                                  : 'text-slate-600 dark:text-slate-300 hover:underline'
+                              }`}
+                            >
+                              <Folder
+                                className="w-3.5 h-3.5 shrink-0"
+                                style={{ color: crumb.color || '#C59B38' }}
+                              />
+                              <span>{crumb.name}</span>
+                            </button>
+                          </span>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFolderId(null);
+                            setPage(1);
+                          }}
+                          className="ml-1 text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-100 cursor-pointer"
+                          title="Clear folder filter"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                    {selectedFolderObj && nav !== 'trash' && (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickSubfolderName('');
+                            setQuickSubfolderColor(selectedFolderObj.color || '#0B192C');
+                            setQuickSubfolderOpen(true);
+                          }}
+                          disabled={dash?.isWriteBlocked}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-md text-[#0B192C] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                          title="Create subfolder inside this folder"
+                        >
+                          <FolderPlus className="w-3.5 h-3.5 text-[#C59B38]" />
+                          <span>New Subfolder</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFolderFavorite(selectedFolderObj.id)}
+                          className={`p-1.5 border rounded-md cursor-pointer ${
+                            selectedFolderObj.isFavorite
+                              ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                          title="Favorite folder"
+                        >
+                          <Star className={`w-3.5 h-3.5 ${selectedFolderObj.isFavorite ? 'fill-current' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditFolderModal(selectedFolderObj)}
+                          className="p-1.5 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          title="Edit folder name, parent, or color"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleArchiveFolder(selectedFolderObj.id, true)}
+                          className="p-1.5 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          title="Archive folder"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTrashFolder(selectedFolderObj.id, true)}
+                          className="p-1.5 border border-slate-200 dark:border-slate-700 text-red-600 dark:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                          title="Move folder to Trash"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     )}
                   </div>
 
                   <div className="flex items-center gap-2">
                     {nav === 'search' && (
-                      <button
-                        type="button"
-                        onClick={() => setShowArchivedInSearch(!showArchivedInSearch)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
-                          showArchivedInSearch
-                            ? 'bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] border-[#0B192C] dark:border-[#C59B38]'
-                            : 'bg-white dark:bg-[#0A1422] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        <Archive className="w-3.5 h-3.5" />
-                        <span>{showArchivedInSearch ? 'Showing Archived' : 'Archived Files'}</span>
-                      </button>
+                      <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0B1524] rounded-lg">
+                        {(
+                          [
+                            { id: 'all', label: 'All Vault' },
+                            { id: 'active', label: 'Active' },
+                            { id: 'archived', label: 'Archived' },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                              setSearchScope(tab.id);
+                              setPage(1);
+                            }}
+                            className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                              searchScope === tab.id
+                                ? 'bg-white dark:bg-[#0F1C2E] text-[#0B192C] dark:text-slate-100 shadow-sm'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
                     )}
 
                     <div className="flex items-center bg-slate-100 dark:bg-[#0B1524] p-1 rounded-lg">
@@ -1362,9 +1663,9 @@ export function CustomerDashboard({
                     className="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100"
                   >
                     <option value="">All Folders</option>
-                    {folders.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name}
+                    {folderTreeNodes.map((node) => (
+                      <option key={node.folder.id} value={node.folder.id}>
+                        {node.path}
                       </option>
                     ))}
                   </select>
@@ -1456,11 +1757,17 @@ export function CustomerDashboard({
                           <button
                             type="button"
                             onClick={() =>
-                              handleBatchAction(showArchivedInSearch ? 'unarchive' : 'archive')
+                              handleBatchAction(
+                                nav === 'search' && searchScope === 'archived'
+                                  ? 'unarchive'
+                                  : 'archive',
+                              )
                             }
                             className="px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md cursor-pointer"
                           >
-                            {showArchivedInSearch ? 'Unarchive' : 'Archive'}
+                            {nav === 'search' && searchScope === 'archived'
+                              ? 'Unarchive'
+                              : 'Archive'}
                           </button>
                           <button
                             type="button"
@@ -1491,28 +1798,317 @@ export function CustomerDashboard({
                 )}
               </div>
 
+              {/* Subfolders inside currently opened folder */}
+              {directSubfolders.length > 0 && (
+                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Subfolders ({directSubfolders.length})
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {directSubfolders.map((sub) => (
+                      <div
+                        key={sub.id}
+                        className="px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0B192C] dark:hover:border-[#C59B38] flex items-center justify-between gap-2 bg-slate-50/60 dark:bg-[#0B1524]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFolderId(sub.id);
+                            setPage(1);
+                          }}
+                          className="flex items-center gap-2.5 min-w-0 text-left flex-1 cursor-pointer"
+                        >
+                          <Folder
+                            className="w-4 h-4 shrink-0"
+                            style={{ color: sub.color || '#C59B38' }}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#0B192C] dark:text-slate-100 truncate">
+                              {sub.name}
+                            </div>
+                            <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                              {sub.subfolderCount ? `${sub.subfolderCount} folders · ` : ''}
+                              {sub.documentCount ?? 0} docs
+                            </div>
+                          </div>
+                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFolderFavorite(sub.id)}
+                            className={`p-1 rounded cursor-pointer ${
+                              sub.isFavorite
+                                ? 'text-[#C59B38]'
+                                : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                            }`}
+                            title="Favorite folder"
+                          >
+                            <Star className={`w-3.5 h-3.5 ${sub.isFavorite ? 'fill-current' : ''}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditFolderModal(sub)}
+                            className="p-1 text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-100 cursor-pointer"
+                            title="Edit folder"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleTrashFolder(sub.id, true)}
+                            className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                            title="Move to Trash"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Favorite Folders Section */}
+              {nav === 'favorites' && favoriteFolders.length > 0 && (
+                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1524] flex items-center justify-between">
+                    <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Favorite Folders ({favoriteFolders.length})
+                    </h2>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {favoriteFolders.map((f) => {
+                      const pathLabel = getFolderPath(f.id, folders) || f.name;
+                      return (
+                        <div
+                          key={f.id}
+                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedFolderId(f.id);
+                              setNav('documents');
+                            }}
+                            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                          >
+                            <Folder
+                              className="w-4 h-4 shrink-0"
+                              style={{ color: f.color || '#C59B38' }}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100 truncate">
+                                {pathLabel}
+                              </div>
+                              <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                                {f.subfolderCount ? `${f.subfolderCount} subfolders · ` : ''}
+                                {f.documentCount ?? 0} docs
+                                {f.isArchived ? ' · Archived' : ''}
+                              </div>
+                            </div>
+                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedFolderId(f.id);
+                                setNav('documents');
+                              }}
+                              className="px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                            >
+                              Open
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFolderFavorite(f.id)}
+                              className="p-1.5 border border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15 rounded cursor-pointer"
+                              title="Remove from favorites"
+                            >
+                              <Star className="w-3.5 h-3.5 fill-current" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Search & Archive Matching Folders Section */}
+              {nav === 'search' && searchFolders.length > 0 && (
+                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1524] flex items-center justify-between">
+                    <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      {searchScope === 'archived'
+                        ? `Archived Folders (${searchFolders.length})`
+                        : `Matching Folders (${searchFolders.length})`}
+                    </h2>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {searchFolders.map((f) => {
+                      const pathLabel = getFolderPath(f.id, allKnownFolders) || f.name;
+                      return (
+                        <div
+                          key={f.id}
+                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedFolderId(f.id);
+                              setNav('documents');
+                            }}
+                            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                          >
+                            <Folder
+                              className="w-4 h-4 shrink-0"
+                              style={{ color: f.color || '#C59B38' }}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100 truncate">
+                                {pathLabel}
+                              </div>
+                              <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                                {f.subfolderCount ? `${f.subfolderCount} subfolders · ` : ''}
+                                {f.documentCount ?? 0} docs
+                                {f.isArchived ? ' · Archived' : ''}
+                              </div>
+                            </div>
+                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFolderFavorite(f.id)}
+                              className={`p-1.5 border rounded cursor-pointer ${
+                                f.isFavorite
+                                  ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                              title="Favorite folder"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${f.isFavorite ? 'fill-current' : ''}`} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleArchiveFolder(f.id, !f.isArchived)}
+                              className="p-1.5 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              title={f.isArchived ? 'Unarchive folder' : 'Archive folder'}
+                            >
+                              {f.isArchived ? (
+                                <ArchiveRestore className="w-3.5 h-3.5" />
+                              ) : (
+                                <Archive className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditFolderModal(f)}
+                              className="p-1.5 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              title="Edit folder"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleTrashFolder(f.id, true)}
+                              className="p-1.5 border border-slate-200 dark:border-slate-700 text-red-600 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                              title="Move folder to Trash"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Deleted Folders Section in Trash */}
+              {nav === 'trash' && trashedFolders.length > 0 && (
+                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1524] flex items-center justify-between">
+                    <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Deleted Folders ({trashedFolders.length})
+                    </h2>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {trashedFolders.map((f) => (
+                      <div
+                        key={f.id}
+                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Folder
+                            className="w-4 h-4 shrink-0"
+                            style={{ color: f.color || '#C59B38' }}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100 truncate">
+                              {f.name}
+                            </div>
+                            <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                              {f.documentCount ?? 0} docs
+                              {f.trashedAt ? ` · Deleted ${formatDateTime(f.trashedAt)}` : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleTrashFolder(f.id, false)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border border-emerald-200 dark:border-emerald-700/60 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 cursor-pointer whitespace-nowrap"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{t.actions.restore}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePermanentDeleteFolder(f.id)}
+                            className="px-2.5 py-1 text-xs font-medium bg-red-600 hover:bg-red-700 text-white rounded cursor-pointer whitespace-nowrap"
+                          >
+                            Delete Forever
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Documents List or Grid */}
               {loadingDocs ? (
                 <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                   Loading documents...
                 </div>
               ) : docs.length === 0 ? (
-                <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-12 text-center space-y-3">
-                  <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
-                  <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100">
-                    {t.labels.emptyVault}
+                ((nav === 'favorites' && favoriteFolders.length > 0) ||
+                  (nav === 'search' && searchFolders.length > 0) ||
+                  (nav === 'trash' && trashedFolders.length > 0) ||
+                  directSubfolders.length > 0) ? (
+                  <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl px-6 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No documents in this view.
                   </div>
-                  {nav !== 'trash' && (
-                    <button
-                      type="button"
-                      onClick={() => setNav('upload')}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg cursor-pointer"
-                    >
-                      <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
-                      <span>{t.actions.uploadFiles}</span>
-                    </button>
-                  )}
-                </div>
+                ) : (
+                  <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-12 text-center space-y-3">
+                    <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+                    <div className="text-sm font-medium text-[#0B192C] dark:text-slate-100">
+                      {t.labels.emptyVault}
+                    </div>
+                    {nav !== 'trash' && (
+                      <button
+                        type="button"
+                        onClick={() => setNav('upload')}
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg cursor-pointer"
+                      >
+                        <UploadCloud className="w-4 h-4 text-[#C59B38] dark:text-[#0B192C]" />
+                        <span>{t.actions.uploadFiles}</span>
+                      </button>
+                    )}
+                  </div>
+                )
               ) : viewLayout === 'list' ? (
                 <div className="bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                   <div className="overflow-x-auto">
@@ -1621,6 +2217,18 @@ export function CustomerDashboard({
                                   <>
                                     <button
                                       type="button"
+                                      onClick={() => handleToggleArchiveDoc(doc.id, !doc.isArchived)}
+                                      className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                                      title={doc.isArchived ? 'Unarchive file' : 'Archive file'}
+                                    >
+                                      {doc.isArchived ? (
+                                        <ArchiveRestore className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Archive className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
                                       onClick={() => handleCopyDoc(doc.id)}
                                       className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
                                       title="Copy file"
@@ -1721,6 +2329,7 @@ export function CustomerDashboard({
                             type="button"
                             onClick={() => handleToggleFav(doc.id)}
                             className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            title="Favorite"
                           >
                             <Star
                               className={`w-3.5 h-3.5 ${
@@ -1730,6 +2339,39 @@ export function CustomerDashboard({
                               }`}
                             />
                           </button>
+                          {nav !== 'trash' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleArchiveDoc(doc.id, !doc.isArchived)}
+                                className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                                title={doc.isArchived ? 'Unarchive file' : 'Archive file'}
+                              >
+                                {doc.isArchived ? (
+                                  <ArchiveRestore className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Archive className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleTrashDoc(doc.id, true)}
+                                className="p-1.5 border border-slate-200 dark:border-slate-700 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 cursor-pointer"
+                                title="Move to Trash"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleTrashDoc(doc.id, false)}
+                              className="p-1.5 border border-emerald-200 dark:border-emerald-700/60 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 cursor-pointer"
+                              title={t.actions.restore}
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1771,9 +2413,35 @@ export function CustomerDashboard({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-7 bg-white dark:bg-[#0F1C2E] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
-                    Office Folders
-                  </h2>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <h2 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+                      Office Folders
+                    </h2>
+                    <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0B1524] rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setFolderViewTab('active')}
+                        className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                          folderViewTab === 'active'
+                            ? 'bg-white dark:bg-[#0F1C2E] text-[#0B192C] dark:text-slate-100 shadow-sm'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-200'
+                        }`}
+                      >
+                        Active ({folders.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFolderViewTab('archived')}
+                        className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                          folderViewTab === 'archived'
+                            ? 'bg-white dark:bg-[#0F1C2E] text-[#0B192C] dark:text-slate-100 shadow-sm'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-[#0B192C] dark:hover:text-slate-200'
+                        }`}
+                      >
+                        Archived ({archivedFolders.length})
+                      </button>
+                    </div>
+                  </div>
                   <div className="relative w-56">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -1786,46 +2454,128 @@ export function CustomerDashboard({
                   </div>
                 </div>
 
-                <form onSubmit={handleCreateFolder} className="flex flex-wrap gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={newFolderName}
-                    onChange={(e) => setNewFolderName(e.target.value)}
-                    placeholder="New folder name..."
-                    className="flex-1 min-w-[180px] px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-                  />
-                  <select
-                    value={newFolderParentId}
-                    onChange={(e) => setNewFolderParentId(e.target.value)}
-                    className="px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100"
+                {folderViewTab === 'active' && (
+                  <form
+                    onSubmit={handleCreateFolder}
+                    className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B1524] space-y-3"
                   >
-                    <option value="">Top Level</option>
-                    {folders.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        Inside: {f.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="submit"
-                    disabled={dash?.isWriteBlocked}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
-                  >
-                    <FolderPlus className="w-3.5 h-3.5 text-[#C59B38] dark:text-[#0B192C]" />
-                    <span>Create</span>
-                  </button>
-                </form>
+                    <div className="flex flex-wrap gap-2">
+                      <div className="flex-1 min-w-[180px] relative flex items-center">
+                        <Folder
+                          className="w-4 h-4 absolute left-3 shrink-0"
+                          style={{ color: newFolderColor }}
+                        />
+                        <input
+                          ref={newFolderInputRef}
+                          type="text"
+                          required
+                          value={newFolderName}
+                          onChange={(e) => setNewFolderName(e.target.value)}
+                          placeholder="Unique folder name..."
+                          className={`w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border rounded-lg ${
+                            newFolderDuplicate
+                              ? 'border-red-500 dark:border-red-500'
+                              : 'border-slate-300 dark:border-slate-700'
+                          }`}
+                        />
+                      </div>
+                      <select
+                        value={newFolderParentId}
+                        onChange={(e) => setNewFolderParentId(e.target.value)}
+                        className="px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 max-w-[220px]"
+                      >
+                        <option value="">Top Level</option>
+                        {folderTreeNodes.map((node) => (
+                          <option key={node.folder.id} value={node.folder.id}>
+                            Inside: {node.path}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={dash?.isWriteBlocked || newFolderDuplicate}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      >
+                        <FolderPlus className="w-3.5 h-3.5 text-[#C59B38] dark:text-[#0B192C]" />
+                        <span>Create</span>
+                      </button>
+                    </div>
+
+                    {newFolderDuplicate && (
+                      <div className="text-xs text-red-600 dark:text-red-400">
+                        A folder named &ldquo;{newFolderName.trim()}&rdquo; already exists. Please choose a unique name.
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mr-1">
+                          Folder Color:
+                        </span>
+                        {FOLDER_COLOR_PRESETS.map((preset) => (
+                          <button
+                            key={preset.hex}
+                            type="button"
+                            onClick={() => setNewFolderColor(preset.hex)}
+                            title={preset.label}
+                            className={`w-5 h-5 rounded-md border cursor-pointer transition-transform ${
+                              newFolderColor.toUpperCase() === preset.hex
+                                ? 'ring-2 ring-offset-1 ring-[#0B192C] dark:ring-[#C59B38] scale-110 border-white dark:border-slate-900'
+                                : 'border-slate-300 dark:border-slate-700'
+                            }`}
+                            style={{ backgroundColor: preset.hex }}
+                          />
+                        ))}
+                        <label
+                          className="inline-flex items-center gap-1.5 ml-1 px-2 py-1 text-[11px] font-medium border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-[#0A1422] text-slate-700 dark:text-slate-200 cursor-pointer hover:border-[#0B192C] dark:hover:border-[#C59B38]"
+                          title="Choose any custom color"
+                        >
+                          <input
+                            type="color"
+                            value={newFolderColor}
+                            onChange={(e) => setNewFolderColor(e.target.value.toUpperCase())}
+                            className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                          />
+                          <span>Custom</span>
+                          <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                            {newFolderColor}
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+                  </form>
+                )}
 
                 <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
-                  {folders.map((f) => {
-                    const parentName = f.parentId
-                      ? folders.find((p) => p.id === f.parentId)?.name
-                      : null;
-                    return (
+                  {(() => {
+                    const sourceTree =
+                      folderViewTab === 'active'
+                        ? folderTreeNodes
+                        : buildFolderTree(archivedFolders);
+                    const q = folderSearch.trim().toLowerCase();
+                    const visibleNodes = q
+                      ? sourceTree.filter(
+                          (n) =>
+                            n.folder.name.toLowerCase().includes(q) ||
+                            n.path.toLowerCase().includes(q),
+                        )
+                      : sourceTree;
+
+                    if (visibleNodes.length === 0) {
+                      return (
+                        <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                          {folderViewTab === 'archived'
+                            ? 'No archived folders.'
+                            : 'No folders match your search.'}
+                        </div>
+                      );
+                    }
+
+                    return visibleNodes.map(({ folder: f, depth }) => (
                       <div
                         key={f.id}
-                        className="px-4 py-3 flex items-center justify-between gap-3 text-sm"
+                        className="py-3 pr-4 flex flex-wrap items-center justify-between gap-3 text-sm hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                        style={{ paddingLeft: `${16 + (q ? 0 : depth) * 20}px` }}
                       >
                         <button
                           type="button"
@@ -1833,44 +2583,84 @@ export function CustomerDashboard({
                             setSelectedFolderId(f.id);
                             setNav('documents');
                           }}
-                          className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
+                          className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer"
                         >
-                          <Folder className="w-4 h-4 text-[#C59B38] shrink-0" />
+                          {!q && depth > 0 && (
+                            <CornerDownRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          )}
+                          <Folder
+                            className="w-4 h-4 shrink-0"
+                            style={{ color: f.color || '#C59B38' }}
+                          />
                           <div className="min-w-0">
                             <div className="font-medium text-[#0B192C] dark:text-slate-100 truncate">
                               {f.name}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {parentName ? `Inside ${parentName} · ` : ''}
-                              <span className="font-mono tabular-nums">
-                                {f.documentCount ?? 0} docs
-                              </span>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                              {f.subfolderCount ? `${f.subfolderCount} subfolders · ` : ''}
+                              {f.documentCount ?? 0} docs
                             </div>
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
+                          {folderViewTab === 'active' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNewFolderParentId(String(f.id));
+                                newFolderInputRef.current?.focus();
+                              }}
+                              className="p-1.5 text-xs border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              title="Create subfolder inside this folder"
+                            >
+                              <FolderPlus className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => {
-                              setRenamingFolder(f);
-                              setRenameFolderValue(f.name);
-                            }}
-                            className="px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            onClick={() => handleToggleFolderFavorite(f.id)}
+                            className={`p-1.5 border rounded cursor-pointer ${
+                              f.isFavorite
+                                ? 'border-[#C59B38] text-[#C59B38] bg-[#FAF4E4] dark:bg-[#C59B38]/15'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                            title="Favorite folder"
                           >
-                            Rename
+                            <Star className={`w-3.5 h-3.5 ${f.isFavorite ? 'fill-current' : ''}`} />
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteEmptyFolder(f.id)}
-                            className="px-2.5 py-1 text-xs border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                            onClick={() => openEditFolderModal(f)}
+                            className="p-1.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            title="Edit folder name, color, or parent"
                           >
-                            Delete
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleArchiveFolder(f.id, !f.isArchived)}
+                            className="p-1.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            title={f.isArchived ? 'Unarchive folder' : 'Archive folder'}
+                          >
+                            {f.isArchived ? (
+                              <ArchiveRestore className="w-3.5 h-3.5" />
+                            ) : (
+                              <Archive className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleTrashFolder(f.id, true)}
+                            className="p-1.5 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                            title="Move folder and contents to Trash"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
-                    );
-                  })}
+                    ));
+                  })()}
                 </div>
               </div>
 
@@ -2469,9 +3259,9 @@ export function CustomerDashboard({
               className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             >
               <option value="">Root Vault</option>
-              {folders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
+              {folderTreeNodes.map((node) => (
+                <option key={node.folder.id} value={node.folder.id}>
+                  {node.path}
                 </option>
               ))}
             </select>
@@ -2501,36 +3291,202 @@ export function CustomerDashboard({
         </div>
       )}
 
-      {/* Rename Folder Modal */}
-      {renamingFolder && (
+      {/* Quick Subfolder Creation Modal */}
+      {quickSubfolderOpen && selectedFolderObj && (
         <div className="fixed inset-0 z-50 bg-black/45 dark:bg-black/70 flex items-center justify-center p-4">
           <form
-            onSubmit={handleRenameFolder}
-            className="bg-white dark:bg-[#0F1C2E] rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-sm p-6 space-y-4"
+            onSubmit={handleQuickCreateSubfolder}
+            className="bg-white dark:bg-[#0F1C2E] rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-md p-6 space-y-4"
           >
-            <h3 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
-              Rename Folder
-            </h3>
-            <input
-              type="text"
-              required
-              value={renameFolderValue}
-              onChange={(e) => setRenameFolderValue(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
-            />
-            <div className="flex justify-end gap-2">
+            <div>
+              <h3 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+                New Subfolder
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Inside: <span className="font-medium text-[#0B192C] dark:text-slate-200">{selectedFolderObj.name}</span>
+              </p>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                Folder Name (must be unique)
+              </label>
+              <div className="relative flex items-center">
+                <Folder
+                  className="w-4 h-4 absolute left-3 shrink-0"
+                  style={{ color: quickSubfolderColor }}
+                />
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={quickSubfolderName}
+                  onChange={(e) => setQuickSubfolderName(e.target.value)}
+                  placeholder="Enter unique subfolder name..."
+                  className={`w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border rounded-lg ${
+                    quickSubfolderDuplicate
+                      ? 'border-red-500 dark:border-red-500'
+                      : 'border-slate-300 dark:border-slate-700'
+                  }`}
+                />
+              </div>
+              {quickSubfolderDuplicate && (
+                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                  A folder with this name already exists.
+                </p>
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1.5">
+                Folder Color
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {FOLDER_COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.hex}
+                    type="button"
+                    onClick={() => setQuickSubfolderColor(preset.hex)}
+                    title={preset.label}
+                    className={`w-6 h-6 rounded-md border cursor-pointer ${
+                      quickSubfolderColor.toUpperCase() === preset.hex
+                        ? 'ring-2 ring-offset-1 ring-[#0B192C] dark:ring-[#C59B38] border-white dark:border-slate-900'
+                        : 'border-slate-300 dark:border-slate-700'
+                    }`}
+                    style={{ backgroundColor: preset.hex }}
+                  />
+                ))}
+                <label className="inline-flex items-center gap-1.5 ml-1 px-2.5 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-[#0A1422] text-slate-700 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="color"
+                    value={quickSubfolderColor}
+                    onChange={(e) => setQuickSubfolderColor(e.target.value.toUpperCase())}
+                    className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                  />
+                  <span>Any Color</span>
+                  <span className="font-mono text-[11px] text-slate-500">{quickSubfolderColor}</span>
+                </label>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => setRenamingFolder(null)}
+                onClick={() => setQuickSubfolderOpen(false)}
                 className="px-3.5 py-2 text-xs border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] rounded-lg cursor-pointer"
+                disabled={quickSubfolderDuplicate}
+                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] rounded-lg disabled:opacity-50 cursor-pointer"
               >
-                Save Name
+                Create Subfolder
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Folder Modal (Rename, Parent, Custom Color) */}
+      {editingFolder && (
+        <div className="fixed inset-0 z-50 bg-black/45 dark:bg-black/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveEditFolder}
+            className="bg-white dark:bg-[#0F1C2E] rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-md p-6 space-y-4"
+          >
+            <h3 className="text-base font-bold text-[#0B192C] dark:text-slate-100">
+              Edit Folder
+            </h3>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                Folder Name
+              </label>
+              <div className="relative flex items-center">
+                <Folder
+                  className="w-4 h-4 absolute left-3 shrink-0"
+                  style={{ color: editFolderColor }}
+                />
+                <input
+                  type="text"
+                  required
+                  value={editFolderName}
+                  onChange={(e) => setEditFolderName(e.target.value)}
+                  className={`w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border rounded-lg ${
+                    editFolderDuplicate
+                      ? 'border-red-500 dark:border-red-500'
+                      : 'border-slate-300 dark:border-slate-700'
+                  }`}
+                />
+              </div>
+              {editFolderDuplicate && (
+                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                  Another folder named &ldquo;{editFolderName.trim()}&rdquo; already exists.
+                </p>
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                Parent Folder Location
+              </label>
+              <select
+                value={editFolderParentId}
+                onChange={(e) => setEditFolderParentId(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
+              >
+                <option value="">Top Level (Root Vault)</option>
+                {folderTreeNodes
+                  .filter((node) => !editFolderDisallowedParentIds.has(node.folder.id))
+                  .map((node) => (
+                    <option key={node.folder.id} value={node.folder.id}>
+                      {node.path}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1.5">
+                Folder Color
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {FOLDER_COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.hex}
+                    type="button"
+                    onClick={() => setEditFolderColor(preset.hex)}
+                    title={preset.label}
+                    className={`w-6 h-6 rounded-md border cursor-pointer ${
+                      editFolderColor.toUpperCase() === preset.hex
+                        ? 'ring-2 ring-offset-1 ring-[#0B192C] dark:ring-[#C59B38] border-white dark:border-slate-900'
+                        : 'border-slate-300 dark:border-slate-700'
+                    }`}
+                    style={{ backgroundColor: preset.hex }}
+                  />
+                ))}
+                <label className="inline-flex items-center gap-1.5 ml-1 px-2.5 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-[#0A1422] text-slate-700 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="color"
+                    value={editFolderColor}
+                    onChange={(e) => setEditFolderColor(e.target.value.toUpperCase())}
+                    className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                  />
+                  <span>Any Color</span>
+                  <span className="font-mono text-[11px] text-slate-500">{editFolderColor}</span>
+                </label>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setEditingFolder(null)}
+                className="px-3.5 py-2 text-xs border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={editFolderDuplicate}
+                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] dark:bg-[#C59B38] text-white dark:text-[#0B192C] hover:bg-[#132844] dark:hover:bg-[#d5aa44] rounded-lg disabled:opacity-50 cursor-pointer"
+              >
+                Save Folder
               </button>
             </div>
           </form>
@@ -2589,6 +3545,16 @@ export function CustomerDashboard({
                     onChange={(e) => setNewUserForm((p) => ({ ...p, username: e.target.value }))}
                     className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
+                  {newUserForm.username &&
+                    newUserForm.username.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '_') !==
+                      newUserForm.username && (
+                      <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                        Saved as:{' '}
+                        <span className="font-mono font-semibold">
+                          {newUserForm.username.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '_')}
+                        </span>
+                      </p>
+                    )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">

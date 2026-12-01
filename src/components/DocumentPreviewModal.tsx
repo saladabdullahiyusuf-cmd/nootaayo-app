@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBytes, formatDateTime } from '../lib/format';
+import { buildFolderTree } from '../lib/folderTree';
 import type {
   CategoryItem,
   DocumentItem,
@@ -366,9 +367,9 @@ export function DocumentPreviewModal({
                       className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                     >
                       <option value="">Root Vault</option>
-                      {folders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
+                      {buildFolderTree(folders).map((node) => (
+                        <option key={node.folder.id} value={node.folder.id}>
+                          {node.path}
                         </option>
                       ))}
                     </select>

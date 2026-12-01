@@ -72,7 +72,12 @@ export interface FolderItem {
   parentId: number | null;
   name: string;
   color: string;
+  isArchived?: boolean;
+  isTrashed?: boolean;
+  trashedAt?: string | null;
+  isFavorite?: boolean;
   documentCount?: number;
+  subfolderCount?: number;
   createdAt: string;
 }
 

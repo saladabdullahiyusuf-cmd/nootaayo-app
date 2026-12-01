@@ -181,11 +181,31 @@ router.post('/login', async (req, res) => {
     }
 
     const cleanId = identifier.trim().toLowerCase();
-    const [profile] = await db
+    let [profile] = await db
       .select()
       .from(profiles)
       .where(or(eq(profiles.email, cleanId), eq(profiles.username, cleanId)))
       .limit(1);
+
+    if (!profile) {
+      const strippedUsername = cleanId.replace(/[^a-z0-9_.-]/g, '');
+      const underscoredUsername = cleanId.replace(/[^a-z0-9_.-]/g, '_');
+      const candidates = Array.from(
+        new Set([strippedUsername, underscoredUsername].filter((v) => v && v !== cleanId)),
+      );
+      if (candidates.length > 0) {
+        const [fallbackProfile] = await db
+          .select()
+          .from(profiles)
+          .where(
+            candidates.length === 1
+              ? eq(profiles.username, candidates[0])
+              : or(eq(profiles.username, candidates[0]), eq(profiles.username, candidates[1])),
+          )
+          .limit(1);
+        profile = fallbackProfile;
+      }
+    }
 
     if (!profile || !verifyPassword(password, profile.passwordHash)) {
       return res.status(401).json({ error: 'Invalid credentials. Please verify your email/username and password.' });

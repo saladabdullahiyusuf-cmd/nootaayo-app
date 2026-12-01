@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { FileUp, UploadCloud, X } from 'lucide-react';
 import { uploadBatchWithProgress, type UploadController } from '../lib/api';
 import { formatBytes } from '../lib/format';
+import { buildFolderTree } from '../lib/folderTree';
 import type { CategoryItem, DocumentStatus, FolderItem } from '../types/nootaayo';
 
 const ACCEPTED_EXTENSIONS = new Set([
@@ -348,9 +349,9 @@ export function UploadPanel({
               className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
             >
               <option value="">Root Vault</option>
-              {folders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
+              {buildFolderTree(folders).map((node) => (
+                <option key={node.folder.id} value={node.folder.id}>
+                  {node.path}
                 </option>
               ))}
             </select>

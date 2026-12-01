@@ -156,6 +156,9 @@ export const folders = pgTable(
     parentId: integer('parent_id'),
     name: text('name').notNull(),
     color: text('color').notNull().default('#0B192C'),
+    isArchived: boolean('is_archived').notNull().default(false),
+    isTrashed: boolean('is_trashed').notNull().default(false),
+    trashedAt: timestamp('trashed_at'),
     createdBy: integer('created_by'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -284,6 +287,27 @@ export const favorites = pgTable(
   (table) => [
     uniqueIndex('favorites_profile_doc_idx').on(table.profileId, table.documentId),
     index('favorites_tenant_idx').on(table.tenantId),
+  ],
+);
+
+export const folderFavorites = pgTable(
+  'folder_favorites',
+  {
+    id: serial('id').primaryKey(),
+    tenantId: integer('tenant_id')
+      .references(() => tenants.id, { onDelete: 'cascade' })
+      .notNull(),
+    profileId: integer('profile_id')
+      .references(() => profiles.id, { onDelete: 'cascade' })
+      .notNull(),
+    folderId: integer('folder_id')
+      .references(() => folders.id, { onDelete: 'cascade' })
+      .notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('folder_favorites_profile_folder_idx').on(table.profileId, table.folderId),
+    index('folder_favorites_tenant_idx').on(table.tenantId),
   ],
 );
 

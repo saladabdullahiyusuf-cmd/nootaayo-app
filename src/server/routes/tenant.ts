@@ -4,7 +4,7 @@ import path from 'path';
 import { ZipArchive, type ArchiverError } from 'archiver';
 import { Router, type NextFunction, type Response } from 'express';
 import multer from 'multer';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   auditLogs,
@@ -13,6 +13,7 @@ import {
   documentStatusHistory,
   documentTags,
   favorites,
+  folderFavorites,
   folders,
   notifications,
   payments,
@@ -118,6 +119,127 @@ async function syncTenantStorageUsage(tenantId: number) {
   return { usedBytes, documentCount };
 }
 
+function normalizeFolderColor(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return '#0B192C';
+  const trimmed = raw.trim();
+  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) return trimmed.toUpperCase();
+  if (/^#[0-9A-Fa-f]{3}$/.test(trimmed)) {
+    const [, r, g, b] = trimmed.split('');
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return '#0B192C';
+}
+
+function collectDescendantFolderIds(
+  allFolders: Array<{ id: number; parentId: number | null }>,
+  rootId: number,
+): number[] {
+  const childrenByParent = new Map<number, number[]>();
+  for (const f of allFolders) {
+    if (f.parentId !== null) {
+      const arr = childrenByParent.get(f.parentId) || [];
+      arr.push(f.id);
+      childrenByParent.set(f.parentId, arr);
+    }
+  }
+  const visited = new Set<number>([rootId]);
+  const queue = [rootId];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    for (const childId of childrenByParent.get(curr) || []) {
+      if (!visited.has(childId)) {
+        visited.add(childId);
+        queue.push(childId);
+      }
+    }
+  }
+  return Array.from(visited);
+}
+
+function wouldCreateFolderCycle(
+  allFolders: Array<{ id: number; parentId: number | null }>,
+  folderId: number,
+  targetParentId: number | null,
+): boolean {
+  if (!targetParentId) return false;
+  if (targetParentId === folderId) return true;
+  const descendants = new Set(collectDescendantFolderIds(allFolders, folderId));
+  return descendants.has(targetParentId);
+}
+
+async function enrichTenantFolders(tenantId: number, profileId: number) {
+  const list = await db
+    .select()
+    .from(folders)
+    .where(eq(folders.tenantId, tenantId))
+    .orderBy(asc(folders.name));
+
+  const docCounts = await db
+    .select({
+      folderId: documents.folderId,
+      isTrashed: documents.isTrashed,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(documents)
+    .where(eq(documents.tenantId, tenantId))
+    .groupBy(documents.folderId, documents.isTrashed);
+
+  const favRows = await db
+    .select({ folderId: folderFavorites.folderId })
+    .from(folderFavorites)
+    .where(and(eq(folderFavorites.tenantId, tenantId), eq(folderFavorites.profileId, profileId)));
+
+  const activeDocCountMap = new Map<number, number>();
+  const allDocCountMap = new Map<number, number>();
+  for (const row of docCounts) {
+    if (row.folderId !== null) {
+      const count = Number(row.count);
+      allDocCountMap.set(row.folderId, (allDocCountMap.get(row.folderId) || 0) + count);
+      if (!row.isTrashed) {
+        activeDocCountMap.set(row.folderId, (activeDocCountMap.get(row.folderId) || 0) + count);
+      }
+    }
+  }
+
+  const subfolderCountMap = new Map<number, number>();
+  for (const f of list) {
+    if (f.parentId !== null && !f.isTrashed) {
+      subfolderCountMap.set(f.parentId, (subfolderCountMap.get(f.parentId) || 0) + 1);
+    }
+  }
+
+  const favSet = new Set(favRows.map((r) => r.folderId));
+
+  return list.map((f) => ({
+    ...f,
+    isFavorite: favSet.has(f.id),
+    documentCount: f.isTrashed ? allDocCountMap.get(f.id) || 0 : activeDocCountMap.get(f.id) || 0,
+    subfolderCount: subfolderCountMap.get(f.id) || 0,
+  }));
+}
+
+async function hasFolderNameConflict(
+  tenantId: number,
+  name: string,
+  excludeFolderId?: number,
+): Promise<boolean> {
+  const normalized = name.trim().toLowerCase();
+  const conditions = [
+    eq(folders.tenantId, tenantId),
+    eq(folders.isTrashed, false),
+    sql`LOWER(TRIM(${folders.name})) = ${normalized}`,
+  ];
+  if (excludeFolderId !== undefined) {
+    conditions.push(ne(folders.id, excludeFolderId));
+  }
+  const existing = await db
+    .select({ id: folders.id })
+    .from(folders)
+    .where(and(...conditions))
+    .limit(1);
+  return existing.length > 0;
+}
+
 // Workspace dashboard overview
 router.get('/dashboard', async (req: AuthedRequest, res) => {
   try {
@@ -134,8 +256,8 @@ router.get('/dashboard', async (req: AuthedRequest, res) => {
     const notStartedCount = activeDocs.filter((d) => d.status === 'not_started').length;
     const inProgressCount = activeDocs.filter((d) => d.status === 'in_progress').length;
     const completedCount = activeDocs.filter((d) => d.status === 'completed').length;
-    const archivedCount = allDocs.filter((d) => !d.isTrashed && d.isArchived).length;
-    const trashedCount = allDocs.filter((d) => d.isTrashed).length;
+    const archivedDocsCount = allDocs.filter((d) => !d.isTrashed && d.isArchived).length;
+    const trashedDocsCount = allDocs.filter((d) => d.isTrashed).length;
 
     const favs = await db
       .select({ documentId: favorites.documentId })
@@ -164,11 +286,11 @@ router.get('/dashboard', async (req: AuthedRequest, res) => {
       .where(eq(categories.tenantId, tenant.id))
       .orderBy(asc(categories.sortOrder), asc(categories.name));
 
-    const tenantFolders = await db
-      .select()
-      .from(folders)
-      .where(eq(folders.tenantId, tenant.id))
-      .orderBy(asc(folders.name));
+    const allFoldersEnriched = await enrichTenantFolders(tenant.id, profile.id);
+    const activeFolders = allFoldersEnriched.filter((f) => !f.isTrashed && !f.isArchived);
+    const archivedFoldersCount = allFoldersEnriched.filter((f) => !f.isTrashed && f.isArchived).length;
+    const trashedFoldersCount = allFoldersEnriched.filter((f) => f.isTrashed).length;
+    const favFoldersCount = allFoldersEnriched.filter((f) => !f.isTrashed && f.isFavorite).length;
 
     const catNameMap = new Map(tenantCats.map((c) => [c.id, c.name]));
     const favSet = new Set(favs.map((f) => f.documentId));
@@ -187,10 +309,10 @@ router.get('/dashboard', async (req: AuthedRequest, res) => {
         notStarted: notStartedCount,
         inProgress: inProgressCount,
         completed: completedCount,
-        archived: archivedCount,
-        trashed: trashedCount,
-        favorites: favs.length,
-        folders: tenantFolders.length,
+        archived: archivedDocsCount + archivedFoldersCount,
+        trashed: trashedDocsCount + trashedFoldersCount,
+        favorites: favs.length + favFoldersCount,
+        folders: activeFolders.length,
       },
       storage: {
         usedBytes: usage.usedBytes,
@@ -203,7 +325,7 @@ router.get('/dashboard', async (req: AuthedRequest, res) => {
       recentDocuments,
       notifications: tenantNotifs,
       categories: tenantCats,
-      folders: tenantFolders,
+      folders: activeFolders,
       subscription: req.auth!.subscription,
       isWriteBlocked: req.auth!.isWriteBlocked,
       blockReason: req.auth!.blockReason,
@@ -263,6 +385,8 @@ router.get('/documents', async (req: AuthedRequest, res) => {
         if (d.isTrashed || !d.isArchived) return false;
       } else if (viewMode === 'favorites') {
         if (d.isTrashed || !favSet.has(d.id)) return false;
+      } else if (viewMode === 'all') {
+        if (d.isTrashed) return false;
       } else {
         if (d.isTrashed || d.isArchived) return false;
       }
@@ -1326,37 +1450,34 @@ router.post('/documents/download-zip', async (req: AuthedRequest, res) => {
   }
 });
 
-// Folders CRUD (nested + delete empty only)
+// Folders CRUD (nested + unique names + custom colors + favorite + archive + trash/restore)
 router.get('/folders', async (req: AuthedRequest, res) => {
   try {
     const tenant = req.auth!.tenant!;
+    const profile = req.auth!.profile;
     const search = String(req.query.q || '').trim().toLowerCase();
+    const view = String(req.query.view || 'active'); // active | archived | trashed | favorites | all
 
-    const list = await db
-      .select()
-      .from(folders)
-      .where(eq(folders.tenantId, tenant.id))
-      .orderBy(asc(folders.name));
+    const enriched = await enrichTenantFolders(tenant.id, profile.id);
 
-    const docCounts = await db
-      .select({
-        folderId: documents.folderId,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(documents)
-      .where(and(eq(documents.tenantId, tenant.id), eq(documents.isTrashed, false)))
-      .groupBy(documents.folderId);
+    const filtered = enriched.filter((f) => {
+      if (view === 'trashed') {
+        if (!f.isTrashed) return false;
+      } else if (view === 'archived') {
+        if (f.isTrashed || !f.isArchived) return false;
+      } else if (view === 'favorites') {
+        if (f.isTrashed || !f.isFavorite) return false;
+      } else if (view === 'all') {
+        if (f.isTrashed) return false;
+      } else {
+        if (f.isTrashed || f.isArchived) return false;
+      }
 
-    const countMap = new Map<number, number>();
-    for (const row of docCounts) {
-      if (row.folderId !== null) countMap.set(row.folderId, Number(row.count));
-    }
+      if (search && !f.name.toLowerCase().includes(search)) return false;
+      return true;
+    });
 
-    const enriched = list
-      .map((f) => ({ ...f, documentCount: countMap.get(f.id) || 0 }))
-      .filter((f) => (!search ? true : f.name.toLowerCase().includes(search)));
-
-    res.json({ folders: enriched });
+    res.json({ folders: filtered });
   } catch (err) {
     console.error('List folders error:', err);
     res.status(500).json({ error: 'Failed to load folders.' });
@@ -1373,17 +1494,26 @@ router.post('/folders', requireTenantWriteAccess, async (req: AuthedRequest, res
       color?: string;
     };
 
-    if (!name || !name.trim()) {
+    const cleanName = name?.trim() || '';
+    if (!cleanName) {
       return res.status(400).json({ error: 'Folder name is required.' });
+    }
+
+    if (await hasFolderNameConflict(tenant.id, cleanName)) {
+      return res.status(409).json({
+        error: `A folder named "${cleanName}" already exists. Each folder must have a unique name.`,
+      });
     }
 
     if (parentId) {
       const [parent] = await db
-        .select({ id: folders.id })
+        .select({ id: folders.id, isTrashed: folders.isTrashed })
         .from(folders)
         .where(and(eq(folders.id, Number(parentId)), eq(folders.tenantId, tenant.id)))
         .limit(1);
-      if (!parent) return res.status(400).json({ error: 'Parent folder not found.' });
+      if (!parent || parent.isTrashed) {
+        return res.status(400).json({ error: 'Parent folder not found or is in Trash.' });
+      }
     }
 
     const [created] = await db
@@ -1391,13 +1521,20 @@ router.post('/folders', requireTenantWriteAccess, async (req: AuthedRequest, res
       .values({
         tenantId: tenant.id,
         parentId: parentId ? Number(parentId) : null,
-        name: name.trim(),
-        color: color || '#0B192C',
+        name: cleanName,
+        color: normalizeFolderColor(color),
         createdBy: profile.id,
       })
       .returning();
 
-    res.status(201).json({ folder: { ...created, documentCount: 0 } });
+    res.status(201).json({
+      folder: {
+        ...created,
+        isFavorite: false,
+        documentCount: 0,
+        subfolderCount: 0,
+      },
+    });
   } catch (err) {
     console.error('Create folder error:', err);
     res.status(500).json({ error: 'Failed to create folder.' });
@@ -1408,15 +1545,12 @@ router.patch('/folders/:id', async (req: AuthedRequest, res) => {
   try {
     const tenant = req.auth!.tenant!;
     const folderId = Number(req.params.id);
-    const { name, color, parentId } = req.body as {
+    const { name, color, parentId, isArchived } = req.body as {
       name?: string;
       color?: string;
       parentId?: number | null;
+      isArchived?: boolean;
     };
-
-    if (parentId === folderId) {
-      return res.status(400).json({ error: 'A folder cannot be placed inside itself.' });
-    }
 
     const [existing] = await db
       .select()
@@ -1425,12 +1559,46 @@ router.patch('/folders/:id', async (req: AuthedRequest, res) => {
       .limit(1);
     if (!existing) return res.status(404).json({ error: 'Folder not found.' });
 
+    const nextName = name !== undefined ? name.trim() : existing.name;
+    if (!nextName) {
+      return res.status(400).json({ error: 'Folder name cannot be empty.' });
+    }
+    if (nextName.toLowerCase() !== existing.name.trim().toLowerCase()) {
+      if (await hasFolderNameConflict(tenant.id, nextName, folderId)) {
+        return res.status(409).json({
+          error: `A folder named "${nextName}" already exists. Each folder must have a unique name.`,
+        });
+      }
+    }
+
+    let nextParentId = existing.parentId;
+    if (parentId !== undefined) {
+      nextParentId = parentId ? Number(parentId) : null;
+      if (nextParentId) {
+        const allFolders = await db
+          .select({ id: folders.id, parentId: folders.parentId, isTrashed: folders.isTrashed })
+          .from(folders)
+          .where(eq(folders.tenantId, tenant.id));
+
+        const targetParent = allFolders.find((f) => f.id === nextParentId && !f.isTrashed);
+        if (!targetParent) {
+          return res.status(400).json({ error: 'Target parent folder not found.' });
+        }
+        if (wouldCreateFolderCycle(allFolders, folderId, nextParentId)) {
+          return res.status(400).json({
+            error: 'A folder cannot be moved inside itself or one of its subfolders.',
+          });
+        }
+      }
+    }
+
     const [updated] = await db
       .update(folders)
       .set({
-        name: name?.trim() || existing.name,
-        color: color || existing.color,
-        parentId: parentId !== undefined ? (parentId ? Number(parentId) : null) : existing.parentId,
+        name: nextName,
+        color: color ? normalizeFolderColor(color) : existing.color,
+        parentId: nextParentId,
+        isArchived: isArchived !== undefined ? Boolean(isArchived) : existing.isArchived,
         updatedAt: new Date(),
       })
       .where(and(eq(folders.id, folderId), eq(folders.tenantId, tenant.id)))
@@ -1438,40 +1606,243 @@ router.patch('/folders/:id', async (req: AuthedRequest, res) => {
 
     res.json({ folder: updated });
   } catch (err) {
-    console.error('Rename folder error:', err);
+    console.error('Update folder error:', err);
     res.status(500).json({ error: 'Failed to update folder.' });
   }
 });
 
-router.delete('/folders/:id', async (req: AuthedRequest, res) => {
+// Toggle favorite on a folder
+router.post('/folders/:id/favorite', async (req: AuthedRequest, res) => {
+  try {
+    const tenant = req.auth!.tenant!;
+    const profile = req.auth!.profile;
+    const folderId = Number(req.params.id);
+
+    const [folder] = await db
+      .select({ id: folders.id })
+      .from(folders)
+      .where(and(eq(folders.id, folderId), eq(folders.tenantId, tenant.id)))
+      .limit(1);
+    if (!folder) return res.status(404).json({ error: 'Folder not found.' });
+
+    const [existing] = await db
+      .select()
+      .from(folderFavorites)
+      .where(
+        and(
+          eq(folderFavorites.folderId, folderId),
+          eq(folderFavorites.profileId, profile.id),
+          eq(folderFavorites.tenantId, tenant.id),
+        ),
+      )
+      .limit(1);
+
+    if (existing) {
+      await db.delete(folderFavorites).where(eq(folderFavorites.id, existing.id));
+      return res.json({ isFavorite: false });
+    }
+
+    await db.insert(folderFavorites).values({
+      tenantId: tenant.id,
+      profileId: profile.id,
+      folderId,
+    });
+    res.json({ isFavorite: true });
+  } catch (err) {
+    console.error('Folder favorite toggle error:', err);
+    res.status(500).json({ error: 'Failed to update folder favorite.' });
+  }
+});
+
+// Archive or unarchive a folder (along with its subfolders)
+router.post('/folders/:id/archive', async (req: AuthedRequest, res) => {
   try {
     const tenant = req.auth!.tenant!;
     const folderId = Number(req.params.id);
+    const { archived } = req.body as { archived?: boolean };
+    const nextArchived = archived !== undefined ? Boolean(archived) : true;
 
-    const children = await db
-      .select({ id: folders.id })
+    const allFolders = await db
+      .select({ id: folders.id, parentId: folders.parentId, isTrashed: folders.isTrashed })
       .from(folders)
-      .where(and(eq(folders.parentId, folderId), eq(folders.tenantId, tenant.id)))
-      .limit(1);
+      .where(eq(folders.tenantId, tenant.id));
 
-    if (children.length > 0) {
-      return res.status(400).json({ error: 'Cannot delete folder containing subfolders.' });
+    const target = allFolders.find((f) => f.id === folderId);
+    if (!target) return res.status(404).json({ error: 'Folder not found.' });
+
+    const targetIds = collectDescendantFolderIds(
+      allFolders.filter((f) => !f.isTrashed),
+      folderId,
+    );
+
+    await db
+      .update(folders)
+      .set({ isArchived: nextArchived, updatedAt: new Date() })
+      .where(and(inArray(folders.id, targetIds), eq(folders.tenantId, tenant.id)));
+
+    res.json({ isArchived: nextArchived, affectedFolderIds: targetIds });
+  } catch (err) {
+    console.error('Archive folder error:', err);
+    res.status(500).json({ error: 'Failed to update folder archive state.' });
+  }
+});
+
+// Move folder (+ subfolders & documents inside) to Trash or Restore from Trash
+router.post('/folders/:id/trash', async (req: AuthedRequest, res) => {
+  try {
+    const tenant = req.auth!.tenant!;
+    const folderId = Number(req.params.id);
+    const { trashed } = req.body as { trashed?: boolean };
+    const nextTrashed = trashed !== undefined ? Boolean(trashed) : true;
+
+    const allFolders = await db
+      .select()
+      .from(folders)
+      .where(eq(folders.tenantId, tenant.id));
+
+    const target = allFolders.find((f) => f.id === folderId);
+    if (!target) return res.status(404).json({ error: 'Folder not found.' });
+
+    const targetIds = collectDescendantFolderIds(allFolders, folderId);
+
+    if (nextTrashed) {
+      const now = new Date();
+      await db
+        .update(folders)
+        .set({ isTrashed: true, trashedAt: now, updatedAt: now })
+        .where(and(inArray(folders.id, targetIds), eq(folders.tenantId, tenant.id)));
+
+      await db
+        .update(documents)
+        .set({ isTrashed: true, trashedAt: now, updatedAt: now })
+        .where(
+          and(
+            inArray(documents.folderId, targetIds),
+            eq(documents.tenantId, tenant.id),
+            eq(documents.isTrashed, false),
+          ),
+        );
+
+      return res.json({ isTrashed: true, affectedFolderIds: targetIds });
     }
 
-    const docsInside = await db
-      .select({ id: documents.id })
-      .from(documents)
-      .where(and(eq(documents.folderId, folderId), eq(documents.tenantId, tenant.id)))
-      .limit(1);
-
-    if (docsInside.length > 0) {
-      return res.status(400).json({
-        error: 'Only empty folders can be deleted. Move or delete documents inside first.',
+    // Restore from Trash: verify unique names against active folders
+    const activeNames = new Set(
+      allFolders
+        .filter((f) => !f.isTrashed && !targetIds.includes(f.id))
+        .map((f) => f.name.trim().toLowerCase()),
+    );
+    const conflicting = allFolders.find(
+      (f) => targetIds.includes(f.id) && activeNames.has(f.name.trim().toLowerCase()),
+    );
+    if (conflicting) {
+      return res.status(409).json({
+        error: `Cannot restore because an active folder named "${conflicting.name}" already exists.`,
       });
     }
 
-    await db.delete(folders).where(and(eq(folders.id, folderId), eq(folders.tenantId, tenant.id)));
-    res.json({ message: 'Empty folder deleted.' });
+    const parentFolder = target.parentId
+      ? allFolders.find((f) => f.id === target.parentId && !f.isTrashed)
+      : null;
+
+    const now = new Date();
+    await db
+      .update(folders)
+      .set({ isTrashed: false, trashedAt: null, updatedAt: now })
+      .where(and(inArray(folders.id, targetIds), eq(folders.tenantId, tenant.id)));
+
+    if (target.parentId && !parentFolder) {
+      await db
+        .update(folders)
+        .set({ parentId: null, updatedAt: now })
+        .where(and(eq(folders.id, folderId), eq(folders.tenantId, tenant.id)));
+    }
+
+    await db
+      .update(documents)
+      .set({ isTrashed: false, trashedAt: null, updatedAt: now })
+      .where(and(inArray(documents.folderId, targetIds), eq(documents.tenantId, tenant.id)));
+
+    res.json({ isTrashed: false, affectedFolderIds: targetIds });
+  } catch (err) {
+    console.error('Trash folder error:', err);
+    res.status(500).json({ error: 'Failed to update folder trash state.' });
+  }
+});
+
+// Delete folder: moves to Trash if active, or permanently deletes folder + contents when already in Trash
+router.delete('/folders/:id', async (req: AuthedRequest, res) => {
+  try {
+    const tenant = req.auth!.tenant!;
+    const profile = req.auth!.profile;
+    const folderId = Number(req.params.id);
+
+    const allFolders = await db
+      .select()
+      .from(folders)
+      .where(eq(folders.tenantId, tenant.id));
+
+    const target = allFolders.find((f) => f.id === folderId);
+    if (!target) return res.status(404).json({ error: 'Folder not found.' });
+
+    const targetIds = collectDescendantFolderIds(allFolders, folderId);
+
+    if (!target.isTrashed) {
+      const now = new Date();
+      await db
+        .update(folders)
+        .set({ isTrashed: true, trashedAt: now, updatedAt: now })
+        .where(and(inArray(folders.id, targetIds), eq(folders.tenantId, tenant.id)));
+
+      await db
+        .update(documents)
+        .set({ isTrashed: true, trashedAt: now, updatedAt: now })
+        .where(
+          and(
+            inArray(documents.folderId, targetIds),
+            eq(documents.tenantId, tenant.id),
+            eq(documents.isTrashed, false),
+          ),
+        );
+
+      return res.json({ message: 'Folder moved to Trash.', trashed: true });
+    }
+
+    // Permanent delete from Trash: delete files from storage + DB, then delete folders
+    const docsInside = await db
+      .select()
+      .from(documents)
+      .where(and(inArray(documents.folderId, targetIds), eq(documents.tenantId, tenant.id)));
+
+    for (const d of docsInside) {
+      await deleteTenantObject(tenant.id, d.storageKey);
+    }
+
+    if (docsInside.length > 0) {
+      await db
+        .delete(documents)
+        .where(and(inArray(documents.folderId, targetIds), eq(documents.tenantId, tenant.id)));
+    }
+
+    await db
+      .delete(folders)
+      .where(and(inArray(folders.id, targetIds), eq(folders.tenantId, tenant.id)));
+
+    const usage = await syncTenantStorageUsage(tenant.id);
+
+    await db.insert(auditLogs).values({
+      tenantId: tenant.id,
+      actorProfileId: profile.id,
+      actorName: profile.fullName,
+      actorRole: profile.role,
+      action: 'FOLDER_DELETED_PERMANENTLY',
+      targetType: 'folder',
+      targetId: String(folderId),
+      metadata: { name: target.name, deletedFolders: targetIds.length, deletedDocs: docsInside.length },
+      ipAddress: req.ip || '',
+    });
+
+    res.json({ message: 'Folder permanently deleted.', storageUsage: usage });
   } catch (err) {
     console.error('Delete folder error:', err);
     res.status(500).json({ error: 'Failed to delete folder.' });

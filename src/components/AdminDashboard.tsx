@@ -1904,6 +1904,16 @@ export function AdminDashboard({
                     placeholder="wadajir_office"
                     className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0A1422] text-[#0B192C] dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
+                  {newForm.username &&
+                    newForm.username.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '') !==
+                      newForm.username && (
+                      <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                        Login username saved as:{' '}
+                        <span className="font-mono font-semibold">
+                          {newForm.username.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '')}
+                        </span>
+                      </p>
+                    )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
