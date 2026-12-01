@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { and, eq, or } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { auditLogs, notifications, profiles, storageUsage, tenants } from '../../db/schema.ts';
-import { AuthedRequest, PLATFORM_OWNER_EMAIL, requireAuth } from '../auth-middleware.ts';
+import { type AuthedRequest, PLATFORM_OWNER_EMAIL, requireAuth } from '../auth-middleware.ts';
 import {
   clearSessionCookie,
   createSessionToken,
@@ -223,7 +223,10 @@ router.post('/login', async (req, res) => {
     });
   } catch (err) {
     console.error('Login error:', err);
-    res.status(500).json({ error: 'Unable to complete sign-in.' });
+    res.status(500).json({
+      error: 'Unable to complete sign-in. Please try again.',
+      detail: err instanceof Error ? err.message : String(err),
+    });
   }
 });
 

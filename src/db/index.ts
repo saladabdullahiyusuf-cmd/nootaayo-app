@@ -10,6 +10,11 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
+export const isDatabaseConfigured = () => {
+  const useCloudSql = Boolean(process.env.SQL_HOST && !process.env.VERCEL);
+  return useCloudSql || Boolean(process.env.SUPABASE_DB_URL?.trim());
+};
+
 export const createPool = () => {
   if (!global._postgresPool) {
     const useCloudSql = Boolean(process.env.SQL_HOST && !process.env.VERCEL);
@@ -31,12 +36,14 @@ export const createPool = () => {
       : new Pool({
           connectionString: supabaseDbUrl,
           ssl: { rejectUnauthorized: false },
-          max: 10,
-          connectionTimeoutMillis: 15000,
+          max: process.env.VERCEL ? 3 : 10,
+          idleTimeoutMillis: 30000,
+          connectionTimeoutMillis: 10000,
         });
 
     global._postgresPool.on('error', (err) => {
-      console.error('Unexpected error on idle SQL pool client:', err);
+      // Benign remote connection drop or idle timeout on pooler; pg automatically reconnects on next query
+      console.warn('Notice: Idle PostgreSQL pool client disconnected:', err instanceof Error ? err.message : String(err));
     });
   }
   return global._postgresPool;

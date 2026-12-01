@@ -165,6 +165,9 @@ function createSamplePngBuffer(): Buffer {
 let seedPromise: Promise<void> | null = null;
 
 export function ensureDatabaseSeeded(): Promise<void> {
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    return Promise.resolve();
+  }
   if (!seedPromise) {
     seedPromise = runSeed().catch((err) => {
       seedPromise = null;
@@ -176,22 +179,22 @@ export function ensureDatabaseSeeded(): Promise<void> {
 
 async function runSeed() {
   // 0. Ensure schema additions exist on existing databases (only alter if column is missing)
-  const colCheck = await db.execute(sql`
-    SELECT column_name
-    FROM information_schema.columns
-    WHERE table_schema = 'public'
-      AND table_name = 'profiles'
-      AND column_name = 'session_timeout_seconds'
-    LIMIT 1
-  `);
-  if (colCheck.rows.length === 0) {
-    try {
+  try {
+    const colCheck = await db.execute(sql`
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'profiles'
+        AND column_name = 'session_timeout_seconds'
+      LIMIT 1
+    `);
+    if (colCheck.rows.length === 0) {
       await db.execute(
         sql`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS session_timeout_seconds integer NOT NULL DEFAULT 1800`,
       );
-    } catch (err) {
-      console.warn('Skipping automatic profiles column migration:', err);
     }
+  } catch (err) {
+    console.warn('Skipping automatic profiles column migration:', err);
   }
 
   // 1. Seed default subscription plans

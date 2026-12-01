@@ -6,6 +6,7 @@ import dns from 'dns';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import { isDatabaseConfigured } from './src/db/index.ts';
 import { ensureDatabaseSeeded } from './src/db/seed.ts';
 import adminRoutes from './src/server/routes/admin.ts';
 import authRoutes from './src/server/routes/auth.ts';
@@ -22,11 +23,20 @@ app.use(express.urlencoded({ extended: true }));
 
 // Lazy DB seed guard executed on first API request (never at module load time)
 app.use('/api', async (_req, res, next) => {
+  if (!isDatabaseConfigured()) {
+    return res.status(503).json({
+      error:
+        'Database configuration missing: set SUPABASE_DB_URL in your deployment Environment Variables.',
+    });
+  }
   try {
     await ensureDatabaseSeeded();
     next();
   } catch (err) {
     console.error('Database initialization error:', err);
+    if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+      return next();
+    }
     res.status(503).json({
       error: 'Database service is initializing or temporarily unavailable. Please retry in a moment.',
     });

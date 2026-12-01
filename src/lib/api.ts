@@ -54,8 +54,10 @@ export async function apiFetch<T = unknown>(
     let message = `Request failed (${res.status})`;
     let code: string | undefined;
     try {
-      const errBody = (await res.json()) as { error?: string; code?: string };
-      if (errBody.error) message = errBody.error;
+      const errBody = (await res.json()) as { error?: string; detail?: string; code?: string };
+      if (errBody.error) {
+        message = errBody.detail ? `${errBody.error} (${errBody.detail})` : errBody.error;
+      }
       if (errBody.code) code = errBody.code;
     } catch {
       // keep default status error
